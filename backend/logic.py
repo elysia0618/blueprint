@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""业务逻辑：项目、设计栏、迭代记录、完成度。"""
+"""业务逻辑：项目、设计栏、迭代记录、追问记录、完成度。"""
 
 from . import db
 
@@ -17,11 +17,23 @@ def list_projects(keyword: str = "") -> list:
             sql += " AND (name LIKE ? OR one_liner LIKE ?)"
             kw = f"%{keyword.strip()}%"
             args += [kw, kw]
-        sql += " ORDER BY updated_at DESC"
+        sql += " ORDER BY is_sample DESC, updated_at DESC"
         items = _rows(conn.execute(sql, args))
         for it in items:
             it["done"], it["total"] = completeness(conn, it["id"])
         return items
+    finally:
+        conn.close()
+
+
+def has_sample() -> bool:
+    """示例项目是否还在（用户删掉就不再补）。"""
+    conn = db.connect()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) AS c FROM projects WHERE is_sample = 1"
+        ).fetchone()
+        return row["c"] > 0
     finally:
         conn.close()
 
@@ -34,23 +46,33 @@ def completeness(conn, project_id: int):
     return done, len(db.SECTIONS)
 
 
-def create_project(name: str, one_liner: str = "") -> dict:
+def create_project(name: str, one_liner: str = "", template_id: int = 0) -> dict:
     name = (name or "").strip()
     if not name:
         raise ValueError("项目名称不能为空")
     conn = db.connect()
     try:
         ts = db.now()
+        src = {}
+        if template_id:
+            src = {
+                r["section_key"]: r["content"]
+                for r in conn.execute(
+                    "SELECT section_key, content FROM design_sections WHERE project_id = ?",
+                    (int(template_id),),
+                ).fetchall()
+            }
         cur = conn.execute(
-            "INSERT INTO projects(name, one_liner, created_at, updated_at) VALUES(?,?,?,?)",
-            (name, one_liner.strip(), ts, ts),
+            "INSERT INTO projects(name, one_liner, archived, is_sample, template_from, "
+            "created_at, updated_at) VALUES(?,?,0,0,?,?,?)",
+            (name, one_liner.strip(), int(template_id or 0), ts, ts),
         )
         pid = cur.lastrowid
         for key, _, _ in db.SECTIONS:
             conn.execute(
                 "INSERT INTO design_sections(project_id, section_key, content, updated_at) "
                 "VALUES(?,?,?,?)",
-                (pid, key, "", ts),
+                (pid, key, src.get(key, ""), ts),
             )
         conn.commit()
         return get_project(pid)
@@ -112,6 +134,11 @@ def save_section(project_id: int, section_key: str, content: str) -> dict:
         conn.close()
 
 
+def clear_section(project_id: int, section_key: str) -> dict:
+    """清空单栏。清空前的内容不再保留，所以前端必须二次确认。"""
+    return save_section(project_id, section_key, "")
+
+
 def rename_project(project_id: int, name: str) -> None:
     name = (name or "").strip()
     if not name:
@@ -133,6 +160,9 @@ def delete_project(project_id: int) -> None:
         conn.execute("DELETE FROM design_sections WHERE project_id = ?", (project_id,))
         conn.execute("DELETE FROM iterations WHERE project_id = ?", (project_id,))
         conn.execute("DELETE FROM ai_sessions WHERE project_id = ?", (project_id,))
+        conn.execute("DELETE FROM review_items WHERE review_id IN "
+                     "(SELECT id FROM reviews WHERE project_id = ?)", (project_id,))
+        conn.execute("DELETE FROM reviews WHERE project_id = ?", (project_id,))
         conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
         conn.commit()
     finally:
@@ -209,11 +239,44 @@ def save_answer(project_id: int, index: int, content: str) -> None:
         conn.close()
 
 
+def get_question(project_id: int, index: int) -> str:
+    """取已生成的第 index 问，没有就返回空串。"""
+    conn = db.connect()
+    try:
+        row = conn.execute(
+            "SELECT content FROM ai_sessions WHERE project_id = ? AND role = 'question' "
+            "AND question_index = ?",
+            (project_id, index),
+        ).fetchone()
+        return row["content"] if row else ""
+    finally:
+        conn.close()
+
+
+def save_question(project_id: int, index: int, text: str) -> None:
+    conn = db.connect()
+    try:
+        conn.execute(
+            "DELETE FROM ai_sessions WHERE project_id = ? AND role = 'question' "
+            "AND question_index = ?",
+            (project_id, index),
+        )
+        conn.execute(
+            "INSERT INTO ai_sessions(project_id, section_key, question_index, role, content, "
+            "created_at) VALUES(?,?,?,?,?,?)",
+            (project_id, "", index, "question", text.strip(), db.now()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def reset_answers(project_id: int) -> None:
     conn = db.connect()
     try:
         conn.execute(
-            "DELETE FROM ai_sessions WHERE project_id = ? AND role = 'answer'", (project_id,)
+            "DELETE FROM ai_sessions WHERE project_id = ? AND role IN ('answer','question')",
+            (project_id,),
         )
         conn.commit()
     finally:
@@ -243,6 +306,84 @@ def set_setting(key: str, value: str) -> None:
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (key, value),
         )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# ---------- 设计体检记录 ----------
+def save_review(project_id: int, scope: str, verdict: str, items: list) -> int:
+    conn = db.connect()
+    try:
+        ts = db.now()
+        conn.execute("DELETE FROM review_items WHERE review_id IN "
+                     "(SELECT id FROM reviews WHERE project_id = ?)", (project_id,))
+        conn.execute("DELETE FROM reviews WHERE project_id = ?", (project_id,))
+        cur = conn.execute(
+            "INSERT INTO reviews(project_id, scope, verdict, created_at) VALUES(?,?,?,?)",
+            (project_id, scope, verdict, ts),
+        )
+        rid = cur.lastrowid
+        for it in items:
+            conn.execute(
+                "INSERT INTO review_items(review_id, kind, section_key, title, detail, patch, "
+                "applied) VALUES(?,?,?,?,?,?,0)",
+                (
+                    rid,
+                    it.get("kind", "advice"),
+                    it.get("section_key", ""),
+                    it.get("title", ""),
+                    it.get("detail", ""),
+                    it.get("patch", ""),
+                ),
+            )
+        conn.commit()
+        return rid
+    finally:
+        conn.close()
+
+
+def get_review(project_id: int) -> dict:
+    conn = db.connect()
+    try:
+        row = conn.execute(
+            "SELECT * FROM reviews WHERE project_id = ? ORDER BY id DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
+        if not row:
+            return {"exists": False, "items": []}
+        items = _rows(
+            conn.execute(
+                "SELECT * FROM review_items WHERE review_id = ? ORDER BY id", (row["id"],)
+            )
+        )
+        return {
+            "exists": True,
+            "scope": row["scope"],
+            "verdict": row["verdict"],
+            "created_at": row["created_at"],
+            "items": items,
+            "open_items": sum(1 for i in items if not i["applied"]),
+        }
+    finally:
+        conn.close()
+
+
+def get_review_item(item_id: int) -> dict:
+    conn = db.connect()
+    try:
+        row = conn.execute("SELECT * FROM review_items WHERE id = ?", (item_id,)).fetchone()
+        if not row:
+            raise ValueError("这条建议已不存在，请重新体检")
+        return dict(row)
+    finally:
+        conn.close()
+
+
+def mark_review_applied(item_id: int) -> None:
+    conn = db.connect()
+    try:
+        conn.execute("UPDATE review_items SET applied = 1 WHERE id = ?", (item_id,))
         conn.commit()
     finally:
         conn.close()

@@ -7,7 +7,7 @@ from pathlib import Path
 import webview
 
 from backend import db
-from backend.api import Api
+from backend.api import VERSION, Api
 
 BASE_DIR = Path(__file__).resolve().parent
 # 打包成 exe 后，前端静态文件被解到 _MEIPASS 临时目录
@@ -17,6 +17,7 @@ ENTRY = RES_DIR / "web" / "index.html"
 
 def main() -> None:
     db.init_db()
+    db.record_startup(VERSION)  # 记一条启动痕迹，用于「装到别的电脑上」的验证
     api = Api()
     webview.create_window(
         "蓝图 · 大作业设计工作台",

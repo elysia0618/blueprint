@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""AI 编排：控制流在代码里，模型只负责措辞与起草。"""
+"""AI 编排：控制流在代码里，模型只负责措辞、起草和判断是否继续追问。"""
 
 from . import llm, logic
 
@@ -16,35 +16,70 @@ SECTION_BRIEF = {
 }
 
 
+def max_questions() -> int:
+    return len(llm.QUESTIONS) + llm.EXTRA_QUESTIONS
+
+
 def status(project_id: int) -> dict:
     settings = logic.get_settings()
     answers = logic.get_answers(project_id)
-    total = len(llm.QUESTIONS)
     return {
         "configured": bool((settings.get("api_key") or "").strip()),
         "model": settings.get("model", ""),
         "answers": answers,
         "answered": len(answers),
-        "total": total,
-        "done": len(answers) >= total,
+        "total": max_questions(),
+        "fixed": len(llm.QUESTIONS),
+        "done": len(answers) >= max_questions(),
     }
+
+
+def _question_text(project_id: int, index: int) -> str:
+    stored = logic.get_question(project_id, index)
+    if stored:
+        return stored
+    if index < len(llm.QUESTIONS):
+        return llm.QUESTIONS[index][1]
+    return ""
 
 
 def next_question(project_id: int) -> dict:
     settings = logic.get_settings()
     project = logic.get_project(project_id)
-    idx = len(logic.get_answers(project_id))
-    if idx >= len(llm.QUESTIONS):
-        return {"done": True}
-    topic = llm.QUESTIONS[idx][1]
-    text = llm.phrase_question(settings, project.get("one_liner", ""), topic)
-    return {"done": False, "index": idx, "text": text}
+    answers = logic.get_answers(project_id)
+    idx = len(answers)
+
+    if idx >= max_questions():
+        return {"done": True, "answered": idx, "total": max_questions()}
+
+    stored = logic.get_question(project_id, idx)
+    if stored:
+        return {"done": False, "index": idx, "text": stored,
+                "answered": idx, "total": max_questions(), "adaptive": idx >= len(llm.QUESTIONS)}
+
+    if idx < len(llm.QUESTIONS):
+        text = llm.phrase_question(settings, project.get("one_liner", ""), llm.QUESTIONS[idx][1])
+    else:
+        # 前三问固定，之后由模型判断信息是否够；模型不可用时按「够了」处理
+        pairs = [
+            (_question_text(project_id, i), answers[i]["content"])
+            for i in range(min(len(answers), idx))
+        ]
+        res = llm.next_followup(settings, project.get("one_liner", ""), pairs)
+        if res.get("done") or not res.get("text"):
+            return {"done": True, "answered": idx, "total": max_questions(),
+                    "adaptive": True, "degraded": bool(res.get("degraded"))}
+        text = res["text"]
+
+    logic.save_question(project_id, idx, text)
+    return {"done": False, "index": idx, "text": text,
+            "answered": idx, "total": max_questions(), "adaptive": idx >= len(llm.QUESTIONS)}
 
 
 def answer(project_id: int, text: str) -> dict:
     idx = len(logic.get_answers(project_id))
-    if idx >= len(llm.QUESTIONS):
-        return {"done": True}
+    if idx >= max_questions():
+        return {"done": True, "answered": idx, "total": max_questions()}
     if not (text or "").strip():
         raise ValueError("回答不能为空")
     logic.save_answer(project_id, idx, text)

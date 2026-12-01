@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""提交前自检：15 项。可自动判断的由代码算，其余由用户勾选。"""
+"""提交前自检。可自动判断的由代码算，其余由用户勾选。"""
 
 from . import db
 
@@ -10,6 +10,7 @@ ITEMS = [
     ("ui", "有多个界面，列表页有空状态，调用失败有错误提示", "manual"),
     ("db", "本地数据库不少于 3 张表，关掉再打开数据还在", "auto_db"),
     ("ai", "核心流程用到了 AI，拿掉 AI 这一环流程不成立", "manual"),
+    ("review", "设计体检跑过语义层，AI 给出的矛盾已逐条处理", "auto_review"),
     ("form", "不用网页/小程序/H5 交付，不是游戏，不是聊天套壳", "manual"),
     ("design", "八项设计齐全，设计稿与成品对得上", "auto_design"),
     ("scope", "计划内功能全部做完，没有假按钮，完成度对照表如实填写", "manual"),
@@ -52,15 +53,24 @@ def _manual_map(project_id: int) -> dict:
 
 
 def _auto_values(project: dict) -> dict:
-    table_count = len(
-        db.connect().execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-        ).fetchall()
-    )
+    table_count = len(db.table_names())
     filled = sum(1 for s in project.get("sections", []) if (s.get("content") or "").strip())
     rounds = len(project.get("iterations") or [])
+    pid = project.get("id")
+    reviewed = False
+    if pid:
+        conn = db.connect()
+        try:
+            row = conn.execute(
+                "SELECT scope FROM reviews WHERE project_id = ? ORDER BY id DESC LIMIT 1",
+                (pid,),
+            ).fetchone()
+            reviewed = bool(row) and row["scope"] == "ai"
+        finally:
+            conn.close()
     return {
         "db": table_count >= 3,
+        "review": reviewed,
         "design": filled >= len(project.get("sections", [])),
         "git": rounds >= 3,
     }

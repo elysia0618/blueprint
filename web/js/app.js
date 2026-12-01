@@ -32,6 +32,7 @@ const state = {
   activeKey: null,
   dirty: null,
   timer: null,
+  templateId: 0,
 };
 
 /* ---------------- 基础工具 ---------------- */
@@ -112,14 +113,19 @@ function renderProjects(keyword) {
 
   state.projects.forEach((p) => {
     const row = document.createElement('div');
-    row.className = 'prow';
+    row.className = 'prow' + (p.is_sample ? ' sample' : '');
     row.innerHTML =
-      '<div><div class="pn">' + esc(p.name) + '</div>' +
+      '<div><div class="pn">' + esc(p.name) +
+      (p.is_sample ? ' <span class="sbadge">示例</span>' : '') + '</div>' +
       '<div class="pm">更新 ' + esc(p.updated_at) + ' · ' + p.done + '/' + p.total + '</div></div>' +
       '<div class="pill">' + p.done + '/' + p.total + '</div>' +
+      (p.is_sample ? '<button class="tpl">以它为模板</button>' : '') +
       '<button class="go">打开</button>' +
       '<button class="del">删除</button>';
     row.querySelector('.go').onclick = () => openProject(p.id);
+    if (p.is_sample) {
+      row.querySelector('.tpl').onclick = () => openNew(p);
+    }
     row.querySelector('.del').onclick = async () => {
       const yes = await confirmBox('删除项目', '「' + p.name + '」及其所有设计内容会被删除，无法恢复。');
       if (!yes) return;
@@ -134,10 +140,20 @@ function renderProjects(keyword) {
 }
 
 /* ---------------- 新建 ---------------- */
-function openNew() {
+function openNew(tpl) {
   $('newName').value = '';
-  $('newOneLiner').value = '';
   $('newErr').textContent = '';
+  if (tpl) {
+    state.templateId = tpl.id;
+    $('newOneLiner').value = tpl.one_liner || '';
+    $('tplName').textContent = tpl.name;
+    $('tplBar').hidden = false;
+    $('newName').value = '';
+  } else {
+    state.templateId = 0;
+    $('newOneLiner').value = '';
+    $('tplBar').hidden = true;
+  }
   showView('new');
   setTimeout(() => $('newName').focus(), 60);
 }
@@ -151,8 +167,9 @@ async function createProject() {
   }
   $('btnCreate').disabled = true;
   try {
-    const p = await call('create_project', name, $('newOneLiner').value.trim());
-    toast('项目已创建');
+    const p = await call('create_project', name, $('newOneLiner').value.trim(), state.templateId || 0);
+    toast(state.templateId ? '已按模板创建，八栏已填好，改成你的内容' : '项目已创建');
+    state.templateId = 0;
     await openProject(p.id);
   } catch (e) {
     $('newErr').textContent = e.message;
@@ -167,6 +184,7 @@ async function openProject(id) {
     const p = await call('get_project', id);
     state.current = p;
     state.activeKey = p.sections[0].key;
+    state.dirty = null;
     renderSections();
     selectSection(state.activeKey);
     $('workTitle').textContent = p.name;
@@ -208,6 +226,7 @@ function selectSection(key) {
   $('editor').placeholder = PLACEHOLDER[key] || '';
   $('secHint').textContent = SECTION_HINT[key] || '';
   $('saveState').textContent = s.content ? '已保存' : '未填写';
+  state.dirty = s.content || '';
 }
 
 function onEditorInput() {
@@ -219,13 +238,14 @@ function onEditorInput() {
   state.timer = setTimeout(flushSave, 700);
 }
 
-async function flushSave() {
+async function flushSave(force) {
   clearTimeout(state.timer);
   state.timer = null;
   if (!state.current) return;
   const s = state.current.sections.find((x) => x.key === state.activeKey);
-  if (!s || s.content === state.dirty) return;
+  if (!s) return;
   const content = s.content || '';
+  if (!force && content === state.dirty) return;
   try {
     const r = await call('save_section', state.current.id, s.key, content);
     s.savedAt = r.saved_at;
@@ -235,10 +255,40 @@ async function flushSave() {
     $('workPct').textContent = r.done + ' / ' + r.total;
     $('workKicker').textContent = 'PROJECT · ' + r.done + '/' + r.total;
     renderSections();
+    document.querySelectorAll('#sectionNav a').forEach((a) => {
+      a.classList.toggle('on', a.dataset.key === state.activeKey);
+    });
   } catch (e) {
     $('saveState').textContent = '保存失败';
     toast(e.message, true);
   }
+}
+
+async function clearSection() {
+  const s = state.current.sections.find((x) => x.key === state.activeKey);
+  if (!s) return;
+  if (!(s.content || '').trim()) { toast('这一栏本来就是空的'); return; }
+  const yes = await confirmBox(
+    '清空「' + s.title + '」',
+    '这一栏的文字会全部删掉，只能靠你自己重新写，确定清空吗？',
+    '清空'
+  );
+  if (!yes) return;
+  try {
+    const r = await call('clear_section', state.current.id, s.key);
+    s.content = '';
+    state.dirty = '';
+    $('editor').value = '';
+    $('saveState').textContent = '已清空';
+    state.current.done = r.done;
+    $('workPct').textContent = r.done + ' / ' + r.total;
+    $('workKicker').textContent = 'PROJECT · ' + r.done + '/' + r.total;
+    renderSections();
+    document.querySelectorAll('#sectionNav a').forEach((a) => {
+      a.classList.toggle('on', a.dataset.key === state.activeKey);
+    });
+    toast('已清空这一栏');
+  } catch (e) { toast(e.message, true); }
 }
 
 /* ---------------- 迭代记录 ---------------- */
@@ -336,12 +386,13 @@ async function openAi() {
   ai.busy = true; ai.error = null; renderAi();
   try {
     ai.status = await call('ai_status', state.current.id);
-    if (!ai.status.configured || ai.status.done) {
+    if (!ai.status.configured) {
       ai.question = null;
     } else {
       const q = await call('ai_question', state.current.id);
       ai.question = q.done ? null : q;
-      if (ai.status) ai.status.done = !!q.done;
+      ai.status.done = !!q.done;
+      if (typeof q.answered === 'number') ai.status.answered = q.answered;
     }
   } catch (e) {
     ai.error = e;
@@ -385,7 +436,7 @@ function renderAi() {
   if (!ai.status || !ai.status.configured) {
     const w = document.createElement('div');
     w.className = 'ai-warn';
-    w.textContent = '还没有配置 API Key，AI 功能暂不可用。你可以手动填写八项设计。';
+    w.textContent = '还没有配置 API Key，AI 功能暂不可用。填好 Key 后回来，追问和起草都能用。';
     box.appendChild(w);
     const go = document.createElement('button');
     go.className = 'btn';
@@ -398,7 +449,8 @@ function renderAi() {
   if (ai.status.done) {
     const d = document.createElement('div');
     d.className = 'ai-done';
-    d.textContent = '三问已完成。可以点上方「让 AI 起草这一栏」，也可以继续手动写。';
+    d.textContent = '已完成 ' + (ai.status.answered || 0) + ' 问，信息够了。' +
+      '可以点上方「让 AI 起草这一栏」，也可以继续手动写。';
     box.appendChild(d);
 
     const draft = document.createElement('button');
@@ -429,8 +481,16 @@ function renderAi() {
   if (ai.question) {
     const step = document.createElement('div');
     step.className = 'ai-step';
-    step.textContent = '第 ' + (ai.question.index + 1) + ' / ' + ai.status.total + ' 问';
+    const idx = (ai.question.index || 0) + 1;
+    step.textContent = '第 ' + idx + ' 问 · 最多 ' + (ai.question.total || 5) + ' 问';
     box.appendChild(step);
+
+    if (ai.question.adaptive) {
+      const tag = document.createElement('div');
+      tag.className = 'ai-adapt';
+      tag.textContent = '前面三问固定，这一问是 AI 读完你的回答后判断还缺的';
+      box.appendChild(tag);
+    }
 
     const q = document.createElement('div');
     q.className = 'ai-q';
@@ -472,11 +532,11 @@ async function submitAnswer(skip) {
   ai.busy = true; ai.wording = ''; renderAi();
   try {
     const q = await call('ai_answer', state.current.id, text);
-    ai.status.answered = (ai.status.answered || 0) + 1;
+    ai.status.answered = q.answered != null ? q.answered : (ai.status.answered || 0) + 1;
     if (q.done) {
       ai.status.done = true;
       ai.question = null;
-      toast('三问完成，可以让 AI 起草了');
+      toast('追问结束，可以让 AI 起草了');
     } else {
       ai.question = q;
     }
@@ -495,6 +555,7 @@ async function draftCurrent() {
     const r = await call('ai_draft', state.current.id, key);
     const sec = state.current.sections.find((x) => x.key === key);
     sec.content = r.content;
+    state.dirty = r.content;
     $('editor').value = r.content;
     $('saveState').textContent = 'AI 已起草';
     const p = await call('get_project', state.current.id);
@@ -502,6 +563,9 @@ async function draftCurrent() {
     $('workPct').textContent = p.done + ' / ' + p.total;
     $('workKicker').textContent = 'PROJECT · ' + p.done + '/' + p.total;
     renderSections();
+    document.querySelectorAll('#sectionNav a').forEach((a) => {
+      a.classList.toggle('on', a.dataset.key === state.activeKey);
+    });
     toast('已起草，可直接修改');
   } catch (e) {
     ai.error = e;
@@ -510,6 +574,188 @@ async function draftCurrent() {
   }
   ai.busy = false;
   renderAi();
+}
+
+/* ---------------- 设计体检 ---------------- */
+const rv = { data: null, busy: false };
+const KIND_TEXT = { conflict: '矛盾', gap: '缺口', advice: '建议' };
+
+async function openReview() {
+  flushSave();
+  showView('review');
+  $('rvWarn').hidden = true;
+  try {
+    const d = await call('review_get', state.current.id);
+    renderReview(d);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function runReview() {
+  if (rv.busy) return;
+  rv.busy = true;
+  $('btnReviewRun').disabled = true;
+  $('btnReviewRun').textContent = '体检中…';
+  $('rvWarn').hidden = true;
+  try {
+    const d = await call('review_run', state.current.id);
+    renderReview(d);
+    const n = (d.items || []).length;
+    toast(n ? ('体检完成，发现 ' + n + ' 处问题') : '体检完成，没有发现问题', false);
+  } catch (e) {
+    $('rvWarn').hidden = false;
+    $('rvWarn').textContent = aiErrText(e);
+    toast(aiErrText(e), true);
+  }
+  $('btnReviewRun').disabled = false;
+  $('btnReviewRun').textContent = '重新体检';
+  rv.busy = false;
+}
+
+function renderReview(d) {
+  rv.data = d;
+  const list = $('rvList');
+  list.innerHTML = '';
+
+  if (!d || !d.exists) {
+    $('rvVerdict').textContent = '还没有体检过';
+    $('rvStat').textContent = '—';
+    $('rvTime').textContent = '';
+    $('rvEmpty').hidden = false;
+    $('rvClean').hidden = true;
+    return;
+  }
+  $('rvEmpty').hidden = true;
+
+  $('rvVerdict').textContent = d.verdict || '—';
+  const items = d.items || [];
+  const conflicts = items.filter((i) => i.kind === 'conflict').length;
+  const gaps = items.filter((i) => i.kind === 'gap').length;
+  const advices = items.filter((i) => i.kind === 'advice').length;
+  $('rvStat').textContent = '矛盾 ' + conflicts + ' · 缺口 ' + gaps + ' · 建议 ' + advices;
+  $('rvTime').textContent = (d.scope === 'ai' ? '含语义层 · ' : '仅规则层 · ') + (d.created_at || '');
+
+  if (d.error) {
+    $('rvWarn').hidden = false;
+    $('rvWarn').textContent = d.error.message || aiErrText(d.error);
+  }
+
+  $('rvClean').hidden = items.length > 0;
+  const cleanSub = $('rvClean').querySelector('.sub');
+  if (cleanSub) {
+    cleanSub.textContent = d.scope === 'ai'
+      ? '八栏结构完整，跨栏也没找到矛盾。导出前再人工读一遍。'
+      : '规则层没发现问题，但语义层这次没跑，跨栏矛盾可能漏检。';
+  }
+
+  items.forEach((it) => {
+    const el = document.createElement('div');
+    el.className = 'rvi k-' + it.kind + (it.applied ? ' applied' : '');
+    el.innerHTML =
+      '<div class="rvi-top">' +
+        '<span class="kchip">' + (KIND_TEXT[it.kind] || '建议') + '</span>' +
+        '<span class="rvi-sec">' + esc(sectionLabel(it.section_key)) + '</span>' +
+      '</div>' +
+      '<div class="rvi-title">' + esc(it.title) + '</div>' +
+      '<div class="rvi-detail">' + esc(it.detail) + '</div>' +
+      (it.patch ? '<pre class="rvi-patch">' + esc(it.patch) + '</pre>' : '');
+
+    const foot = document.createElement('div');
+    foot.className = 'rvi-foot';
+    if (it.applied) {
+      foot.innerHTML = '<span class="rvi-done">已采纳</span>';
+    } else if (it.patch && it.section_key) {
+      const btn = document.createElement('button');
+      btn.className = 'btn ghost mini';
+      btn.textContent = '采纳并写入';
+      btn.onclick = () => adoptReview(it, el, btn);
+      foot.appendChild(btn);
+    } else {
+      foot.innerHTML = '<span class="rvi-manual">需要你自己改这一栏</span>';
+    }
+    el.appendChild(foot);
+    list.appendChild(el);
+  });
+}
+
+function sectionLabel(key) {
+  if (!key) return '整体';
+  const s = (state.current.sections || []).find((x) => x.key === key);
+  return s ? (s.no + ' ' + s.title) : key;
+}
+
+async function adoptReview(it, el, btn) {
+  btn.disabled = true;
+  btn.textContent = '写入中…';
+  try {
+    const r = await call('review_apply', state.current.id, it.id);
+    it.applied = 1;
+    const sec = state.current.sections.find((x) => x.key === r.section_key);
+    if (sec) sec.content = r.content;
+    state.current.done = r.done;
+    $('workPct').textContent = r.done + ' / ' + r.total;
+    $('workKicker').textContent = 'PROJECT · ' + r.done + '/' + r.total;
+    if (state.activeKey === r.section_key) {
+      $('editor').value = r.content;
+      state.dirty = r.content;
+      $('saveState').textContent = '已保存 ' + (r.saved_at || '');
+    }
+    renderSections();
+    el.classList.add('applied');
+    el.querySelector('.rvi-foot').innerHTML = '<span class="rvi-done">已采纳，已写入「' + esc(r.section_title) + '」</span>';
+    toast('已写入「' + r.section_title + '」');
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = '采纳并写入';
+    toast(aiErrText(e), true);
+  }
+}
+
+/* ---------------- 关于 ---------------- */
+async function openAbout() {
+  try {
+    const d = await call('app_info');
+    $('abVer').textContent = d.version + '（' + d.stage + '）';
+    $('abMode').textContent = d.frozen ? '打包 exe 运行' : '源码运行（python app.py）';
+    $('abOs').textContent = d.os;
+    $('abPy').textContent = d.python;
+    $('abMachine').textContent = d.machine + ' / ' + d.user;
+    $('abData').textContent = d.data_dir;
+    $('abDb').textContent = d.db_path;
+    $('abTables').textContent = (d.tables || []).length + ' 张：' + (d.tables || []).join('、');
+
+    const tb = $('abStarts');
+    tb.innerHTML = '';
+    const rows = d.starts || [];
+    $('abStartsEmpty').hidden = rows.length > 0;
+    rows.forEach((r) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML =
+        '<td class="mono">' + esc(r.created_at) + '</td>' +
+        '<td>' + esc(r.machine) + '</td>' +
+        '<td>' + esc(r.user_name) + '</td>' +
+        '<td class="mono">v' + esc(r.version) + '</td>' +
+        '<td>' + (r.fresh ? '<span class="fresh">首次启动</span>' : '再次启动') + '</td>';
+      tb.appendChild(tr);
+    });
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function exportInstallRecord() {
+  const btn = $('btnInstallRecord');
+  btn.disabled = true;
+  btn.textContent = '生成中…';
+  try {
+    const r = await call('export_install_record');
+    toast('已生成：' + r.path);
+  } catch (e) {
+    toast(e.message, true);
+  }
+  btn.disabled = false;
+  btn.textContent = '导出安装验证记录';
 }
 
 /* ---------------- 导出与自检 ---------------- */
@@ -597,12 +843,19 @@ async function doExport() {
 
 /* ---------------- 绑定 ---------------- */
 function bind() {
-  $('btnNew').onclick = openNew;
-  $('btnNew2').onclick = openNew;
+  $('btnNew').onclick = () => openNew(null);
+  $('btnNew2').onclick = () => openNew(null);
+  $('btnDropTpl').onclick = () => {
+    state.templateId = 0;
+    $('tplBar').hidden = true;
+    $('newOneLiner').value = '';
+  };
   $('btnCreate').onclick = createProject;
   $('btnBack1').onclick = () => { showView('list'); loadProjects(); };
   $('btnBack2').onclick = () => { flushSave(); showView('list'); loadProjects(); };
   $('btnBack3').onclick = () => openProject(state.current.id);
+  $('btnBack4').onclick = () => showView('work');
+  $('btnBackRv').onclick = () => showView('work');
   $('btnIter').onclick = openIter;
   $('btnAddIter').onclick = addIter;
   $('btnAi').onclick = () => {
@@ -611,8 +864,12 @@ function bind() {
   };
   $('aiClose').onclick = () => { $('aiPanel').hidden = true; };
   $('btnDraft').onclick = draftCurrent;
+  $('btnClearSec').onclick = clearSection;
+  $('btnReview').onclick = openReview;
+  $('btnReviewRun').onclick = runReview;
+  $('btnReviewRun2').onclick = runReview;
+  $('btnInstallRecord').onclick = exportInstallRecord;
   $('btnExportView').onclick = openExport;
-  $('btnBack4').onclick = () => showView('work');
   $('btnExport').onclick = doExport;
   document.querySelectorAll('.fmt').forEach((b) => {
     b.onclick = () => setFmt(b.dataset.fmt);
@@ -631,9 +888,13 @@ function bind() {
   document.querySelectorAll('#railNav a').forEach((a) => {
     a.onclick = (ev) => {
       ev.preventDefault();
-      if (a.dataset.view === 'settings') {
+      const v = a.dataset.view;
+      if (v === 'settings') {
         loadSettings();
         showView('settings');
+      } else if (v === 'about') {
+        openAbout();
+        showView('about');
       } else {
         flushSave();
         showView('list');
