@@ -1,15 +1,17 @@
 # -*- coding: utf-8 -*-
 """暴露给前端的接口层。前端通过 window.pywebview.api.xxx() 调用。"""
 
-from . import logic
+from . import assistant, llm, logic
 
 
 def _safe(fn):
-    """统一返回 {ok, data} 或 {ok:false, error}，避免前端拿到异常直接白屏。"""
+    """统一返回 {ok, data} 或 {ok:false, code, error}，避免前端拿到异常直接白屏。"""
     try:
         return {"ok": True, "data": fn()}
+    except llm.LLMError as exc:
+        return {"ok": False, "code": exc.code, "error": exc.message}
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "code": "ERR", "error": str(exc)}
 
 
 class Api:
@@ -48,6 +50,22 @@ class Api:
     def set_setting(self, key, value):
         return _safe(lambda: logic.set_setting(key, value))
 
+    # ---------- AI ----------
+    def ai_status(self, project_id):
+        return _safe(lambda: assistant.status(int(project_id)))
+
+    def ai_question(self, project_id):
+        return _safe(lambda: assistant.next_question(int(project_id)))
+
+    def ai_answer(self, project_id, text):
+        return _safe(lambda: assistant.answer(int(project_id), text))
+
+    def ai_draft(self, project_id, section_key):
+        return _safe(lambda: assistant.draft(int(project_id), section_key))
+
+    def ai_reset(self, project_id):
+        return _safe(lambda: assistant.reset(int(project_id)))
+
     # ---------- 系统 ----------
     def app_info(self):
-        return _safe(lambda: {"version": "0.1.0", "stage": "R1"})
+        return _safe(lambda: {"version": "0.2.0", "stage": "R2"})

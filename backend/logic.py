@@ -177,6 +177,64 @@ def get_settings() -> dict:
         conn.close()
 
 
+# ---------- AI 追问记录 ----------
+def get_answers(project_id: int) -> list:
+    conn = db.connect()
+    try:
+        rows = conn.execute(
+            "SELECT question_index, content FROM ai_sessions "
+            "WHERE project_id = ? AND role = 'answer' ORDER BY question_index",
+            (project_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def save_answer(project_id: int, index: int, content: str) -> None:
+    conn = db.connect()
+    try:
+        conn.execute(
+            "DELETE FROM ai_sessions WHERE project_id = ? AND role = 'answer' "
+            "AND question_index = ?",
+            (project_id, index),
+        )
+        conn.execute(
+            "INSERT INTO ai_sessions(project_id, section_key, question_index, role, content, "
+            "created_at) VALUES(?,?,?,?,?,?)",
+            (project_id, "", index, "answer", content.strip(), db.now()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def reset_answers(project_id: int) -> None:
+    conn = db.connect()
+    try:
+        conn.execute(
+            "DELETE FROM ai_sessions WHERE project_id = ? AND role = 'answer'", (project_id,)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def save_section_ai(project_id: int, section_key: str, content: str) -> None:
+    conn = db.connect()
+    try:
+        ts = db.now()
+        conn.execute(
+            "UPDATE design_sections SET content = ?, ai_generated = 1, updated_at = ? "
+            "WHERE project_id = ? AND section_key = ?",
+            (content, ts, project_id, section_key),
+        )
+        conn.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (ts, project_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def set_setting(key: str, value: str) -> None:
     conn = db.connect()
     try:

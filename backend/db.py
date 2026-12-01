@@ -99,8 +99,8 @@ def init_db() -> None:
         # 默认设置项，存在则不覆盖
         defaults = {
             "api_key": "",
-            "model": "deepseek-chat",
-            "base_url": "https://api.deepseek.com",
+            "model": "glm-4-flash",
+            "base_url": "https://open.bigmodel.cn/api/paas/v4",
             "export_dir": str(Path.home() / "Documents"),
         }
         for k, v in defaults.items():

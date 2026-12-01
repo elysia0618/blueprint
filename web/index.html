@@ -83,6 +83,7 @@
           </div>
           <div class="head-right">
             <span class="pct" id="workPct">0 / 8</span>
+            <button class="btn ghost" id="btnAi">AI 共创</button>
             <button class="btn ghost" id="btnIter">迭代记录</button>
             <button class="btn ghost" id="btnBack2">返回</button>
           </div>
@@ -91,11 +92,20 @@
         <div class="ehead">
           <span class="num" id="secNo">01</span>
           <h3 id="secTitle">需求说明</h3>
+          <button class="btn ghost mini" id="btnDraft">让 AI 起草这一栏</button>
           <span class="savebar" id="saveState"></span>
         </div>
         <textarea id="editor" class="ta" placeholder=""></textarea>
         <div class="ehint" id="secHint"></div>
       </div>
+
+      <aside class="aipanel" id="aiPanel" hidden>
+        <div class="ai-head">
+          <span>AI 共创</span>
+          <button class="ai-x" id="aiClose">×</button>
+        </div>
+        <div class="ai-body" id="aiBody"></div>
+      </aside>
     </div>
   </section>
 

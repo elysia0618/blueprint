@@ -205,6 +205,42 @@ h1{font-family:"Songti SC","SimSun",serif;font-size:26px;font-weight:700;letter-
 .setrow .val:focus{border-color:var(--blue2);}
 .note{margin-top:14px;font-size:11px;color:var(--grey);line-height:1.8;}
 
+/* ---------- AI 面板 ---------- */
+.btn.mini{height:24px;padding:0 10px;font-size:11px;margin-left:12px;}
+.aipanel{
+  width:236px;flex:0 0 236px;border-left:1px solid var(--ink);
+  background:#FBF7EC;display:flex;flex-direction:column;min-height:0;
+}
+.ai-head{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:12px 14px;border-bottom:1px solid var(--line);
+  font-size:12px;font-weight:700;letter-spacing:.08em;
+}
+.ai-x{
+  background:none;border:0;color:var(--grey);font-size:16px;cursor:pointer;
+  line-height:1;padding:0 2px;font-family:inherit;
+}
+.ai-x:hover{color:var(--red);}
+.ai-body{flex:1;padding:14px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;}
+.ai-step{font-family:Consolas,monospace;font-size:10px;color:var(--red);letter-spacing:.08em;}
+.ai-q{font-size:12.5px;line-height:1.85;}
+.ai-ta{
+  width:100%;height:74px;border:1px solid var(--line);background:#fff;
+  padding:8px;font-family:inherit;font-size:12px;line-height:1.7;color:var(--ink);
+  resize:none;outline:none;border-radius:1px;
+}
+.ai-ta:focus{border-color:var(--blue2);}
+.ai-acts{display:flex;gap:8px;}
+.ai-acts .btn{height:28px;padding:0 12px;font-size:11.5px;flex:1;}
+.ai-note{font-size:10.5px;color:var(--grey);line-height:1.75;}
+.ai-warn{
+  font-size:11px;color:var(--red);line-height:1.7;
+  border:1px solid #E3B7B2;background:#FDF3F1;padding:9px 10px;
+}
+.ai-ok{font-size:11px;color:var(--ok);line-height:1.7;}
+.ai-done{border:1px dashed var(--line);padding:10px;font-size:11px;color:var(--grey);line-height:1.8;background:#fff;}
+.spin{font-family:Consolas,monospace;font-size:11px;color:var(--blue2);}
+
 /* ---------- 提示与弹窗 ---------- */
 .toast{
   position:fixed;left:50%;bottom:24px;transform:translateX(-50%);

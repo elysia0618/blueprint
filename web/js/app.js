@@ -44,7 +44,11 @@ function esc(s) {
 async function call(name, ...args) {
   if (!API) throw new Error('后端尚未就绪');
   const res = await API[name](...args);
-  if (!res || res.ok !== true) throw new Error((res && res.error) || '调用失败');
+  if (!res || res.ok !== true) {
+    const err = new Error((res && res.error) || '调用失败');
+    err.code = (res && res.code) || 'ERR';
+    throw err;
+  }
   return res.data;
 }
 
@@ -169,6 +173,8 @@ async function openProject(id) {
     $('workKicker').textContent = 'PROJECT · ' + p.done + '/' + p.total;
     $('workPct').textContent = p.done + ' / ' + p.total;
     showView('work');
+    $('aiPanel').hidden = true;
+    ai.status = null; ai.question = null; ai.error = null; ai.wording = '';
   } catch (e) {
     toast(e.message, true);
   }
@@ -312,6 +318,200 @@ async function saveSettings() {
   }
 }
 
+/* ---------------- AI 共创 ---------------- */
+const ai = { status: null, question: null, busy: false, error: null, wording: '' };
+
+function aiErrText(e) {
+  if (!e) return '';
+  if (e.code === 'NO_KEY') return '还没有配置 API Key，AI 功能暂不可用。你可以手动填写八项设计。';
+  if (e.code === 'BUSY') return '模型访问量过大，稍后再试。已保留你输入的内容。';
+  if (e.code === 'TIMEOUT') return '请求超时，已保留你输入的内容，可重试或改用手动填写。';
+  if (e.code === 'NETWORK') return '网络连接失败，已保留你输入的内容，可重试或改用手动填写。';
+  if (e.code === 'AUTH') return 'API Key 无效或没有该模型权限，请到设置里检查。';
+  return e.message || '调用失败';
+}
+
+async function openAi() {
+  $('aiPanel').hidden = false;
+  ai.busy = true; ai.error = null; renderAi();
+  try {
+    ai.status = await call('ai_status', state.current.id);
+    if (!ai.status.configured || ai.status.done) {
+      ai.question = null;
+    } else {
+      const q = await call('ai_question', state.current.id);
+      ai.question = q.done ? null : q;
+      if (ai.status) ai.status.done = !!q.done;
+    }
+  } catch (e) {
+    ai.error = e;
+  }
+  ai.busy = false;
+  renderAi();
+}
+
+function renderAi() {
+  const box = $('aiBody');
+  box.innerHTML = '';
+
+  if (ai.busy) {
+    box.innerHTML = '<div class="spin">处理中…</div>';
+    return;
+  }
+
+  if (ai.error) {
+    const w = document.createElement('div');
+    w.className = 'ai-warn';
+    w.textContent = aiErrText(ai.error);
+    box.appendChild(w);
+    const acts = document.createElement('div');
+    acts.className = 'ai-acts';
+    const retry = document.createElement('button');
+    retry.className = 'btn';
+    retry.textContent = '重试';
+    retry.onclick = () => openAi();
+    acts.appendChild(retry);
+    if (ai.error.code === 'NO_KEY' || ai.error.code === 'AUTH') {
+      const go = document.createElement('button');
+      go.className = 'btn ghost';
+      go.textContent = '去设置';
+      go.onclick = () => { loadSettings(); showView('settings'); };
+      acts.appendChild(go);
+    }
+    box.appendChild(acts);
+    return;
+  }
+
+  if (!ai.status || !ai.status.configured) {
+    const w = document.createElement('div');
+    w.className = 'ai-warn';
+    w.textContent = '还没有配置 API Key，AI 功能暂不可用。你可以手动填写八项设计。';
+    box.appendChild(w);
+    const go = document.createElement('button');
+    go.className = 'btn';
+    go.textContent = '去设置';
+    go.onclick = () => { loadSettings(); showView('settings'); };
+    box.appendChild(go);
+    return;
+  }
+
+  if (ai.status.done) {
+    const d = document.createElement('div');
+    d.className = 'ai-done';
+    d.textContent = '三问已完成。可以点上方「让 AI 起草这一栏」，也可以继续手动写。';
+    box.appendChild(d);
+
+    const draft = document.createElement('button');
+    draft.className = 'btn';
+    draft.textContent = '起草当前栏';
+    draft.onclick = draftCurrent;
+    box.appendChild(draft);
+
+    const again = document.createElement('button');
+    again.className = 'btn ghost';
+    again.textContent = '重新追问';
+    again.onclick = async () => {
+      try {
+        await call('ai_reset', state.current.id);
+        await openAi();
+        toast('已清空追问记录');
+      } catch (e) { toast(aiErrText(e), true); }
+    };
+    box.appendChild(again);
+
+    const note = document.createElement('div');
+    note.className = 'ai-note';
+    note.textContent = 'AI 只是起草，正文永远可以手动修改。';
+    box.appendChild(note);
+    return;
+  }
+
+  if (ai.question) {
+    const step = document.createElement('div');
+    step.className = 'ai-step';
+    step.textContent = '第 ' + (ai.question.index + 1) + ' / ' + ai.status.total + ' 问';
+    box.appendChild(step);
+
+    const q = document.createElement('div');
+    q.className = 'ai-q';
+    q.textContent = ai.question.text;
+    box.appendChild(q);
+
+    const ta = document.createElement('textarea');
+    ta.className = 'ai-ta';
+    ta.id = 'aiAnswer';
+    ta.value = ai.wording || '';
+    ta.placeholder = '用你自己的话回答，越具体越好';
+    ta.oninput = () => { ai.wording = ta.value; };
+    box.appendChild(ta);
+
+    const acts = document.createElement('div');
+    acts.className = 'ai-acts';
+    const ok = document.createElement('button');
+    ok.className = 'btn';
+    ok.textContent = '回答';
+    ok.onclick = () => submitAnswer(false);
+    const skip = document.createElement('button');
+    skip.className = 'btn ghost';
+    skip.textContent = '跳过';
+    skip.onclick = () => submitAnswer(true);
+    acts.appendChild(ok);
+    acts.appendChild(skip);
+    box.appendChild(acts);
+
+    const note = document.createElement('div');
+    note.className = 'ai-note';
+    note.textContent = '断网或额度不足时会停在这里并提示，不会丢掉已填内容。';
+    box.appendChild(note);
+  }
+}
+
+async function submitAnswer(skip) {
+  const text = skip ? '（跳过）' : ($('aiAnswer') ? $('aiAnswer').value : '');
+  if (!skip && !text.trim()) { toast('先写一句回答，或点跳过', true); return; }
+  ai.busy = true; ai.wording = ''; renderAi();
+  try {
+    const q = await call('ai_answer', state.current.id, text);
+    ai.status.answered = (ai.status.answered || 0) + 1;
+    if (q.done) {
+      ai.status.done = true;
+      ai.question = null;
+      toast('三问完成，可以让 AI 起草了');
+    } else {
+      ai.question = q;
+    }
+  } catch (e) {
+    ai.error = e;
+  }
+  ai.busy = false;
+  renderAi();
+}
+
+async function draftCurrent() {
+  const key = state.activeKey;
+  ai.busy = true; ai.error = null; renderAi();
+  $('saveState').textContent = 'AI 起草中…';
+  try {
+    const r = await call('ai_draft', state.current.id, key);
+    const sec = state.current.sections.find((x) => x.key === key);
+    sec.content = r.content;
+    $('editor').value = r.content;
+    $('saveState').textContent = 'AI 已起草';
+    const p = await call('get_project', state.current.id);
+    state.current.done = p.done;
+    $('workPct').textContent = p.done + ' / ' + p.total;
+    $('workKicker').textContent = 'PROJECT · ' + p.done + '/' + p.total;
+    renderSections();
+    toast('已起草，可直接修改');
+  } catch (e) {
+    ai.error = e;
+    $('saveState').textContent = '起草失败';
+    toast(aiErrText(e), true);
+  }
+  ai.busy = false;
+  renderAi();
+}
+
 /* ---------------- 绑定 ---------------- */
 function bind() {
   $('btnNew').onclick = openNew;
@@ -322,6 +522,12 @@ function bind() {
   $('btnBack3').onclick = () => openProject(state.current.id);
   $('btnIter').onclick = openIter;
   $('btnAddIter').onclick = addIter;
+  $('btnAi').onclick = () => {
+    if ($('aiPanel').hidden) openAi();
+    else { $('aiPanel').hidden = true; }
+  };
+  $('aiClose').onclick = () => { $('aiPanel').hidden = true; };
+  $('btnDraft').onclick = draftCurrent;
   $('btnSaveSet').onclick = saveSettings;
   $('editor').addEventListener('input', onEditorInput);
   $('btnClearSearch').onclick = () => { $('search').value = ''; loadProjects(); };
