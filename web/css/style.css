@@ -64,9 +64,14 @@ main{flex:1;height:100vh;overflow-y:auto;padding:26px 30px 40px;}
 }
 h1{font-family:"Songti SC","SimSun",serif;font-size:26px;font-weight:700;letter-spacing:.04em;}
 .vhead{display:flex;align-items:flex-end;justify-content:space-between;
-  border-bottom:1px solid var(--ink);padding-bottom:14px;margin-bottom:18px;}
+  border-bottom:1px solid var(--ink);padding-bottom:14px;margin-bottom:18px;gap:16px;}
+.vhead > div:first-child{min-width:0;}
 .vhead.small h1{font-size:21px;}
-.head-right{display:flex;align-items:center;gap:10px;}
+.head-right{display:flex;align-items:center;gap:8px;flex:0 0 auto;}
+.head-right .btn{white-space:nowrap;flex:0 0 auto;padding:0 12px;}
+.editor .vhead h1{
+  font-size:22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:340px;
+}
 
 .btn{
   height:32px;padding:0 16px;border:1px solid var(--blue);background:var(--blue);
@@ -240,6 +245,35 @@ h1{font-family:"Songti SC","SimSun",serif;font-size:26px;font-weight:700;letter-
 .ai-ok{font-size:11px;color:var(--ok);line-height:1.7;}
 .ai-done{border:1px dashed var(--line);padding:10px;font-size:11px;color:var(--grey);line-height:1.8;background:#fff;}
 .spin{font-family:Consolas,monospace;font-size:11px;color:var(--blue2);}
+
+/* ---------- 导出与自检 ---------- */
+.expbox{display:flex;gap:0;border:1px solid var(--ink);background:#fff;margin-top:22px;}
+.expleft{width:300px;flex:0 0 300px;padding:20px;border-right:1px solid var(--line);}
+.expleft .lab{margin-bottom:8px;}
+.expleft .lab:not(:first-child){margin-top:16px;}
+.expleft .inp{width:100%;}
+.expleft .row{justify-content:space-between;}
+.expright{flex:1;padding:20px;min-width:0;}
+.checkhead{
+  display:flex;align-items:center;justify-content:space-between;
+  padding-bottom:10px;border-bottom:1px solid var(--ink);
+  font-size:12px;font-weight:700;letter-spacing:.06em;
+}
+.checklist{margin-top:4px;}
+.ck{
+  display:flex;align-items:flex-start;gap:9px;
+  padding:7px 0;border-bottom:1px dashed #E2DDD1;font-size:11.5px;line-height:1.6;
+}
+.ck:last-child{border-bottom:0;}
+.ck input{margin-top:2px;accent-color:#1E4E79;cursor:pointer;flex:0 0 auto;}
+.ck.on span.tx{color:var(--grey);text-decoration:line-through;}
+.ck .tag{
+  margin-left:auto;flex:0 0 auto;font-family:Consolas,monospace;font-size:9.5px;
+  color:var(--grey);border:1px solid var(--line);padding:0 5px;line-height:15px;height:16px;
+}
+.ck .tag.auto{color:var(--blue2);border-color:#B9C9D8;}
+.fmt.active{background:var(--ink);color:#fff;border-color:var(--ink);}
+.okmsg{font-size:11px;color:var(--ok);line-height:1.6;word-break:break-all;}
 
 /* ---------- 提示与弹窗 ---------- */
 .toast{

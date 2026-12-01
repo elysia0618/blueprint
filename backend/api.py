@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
 """暴露给前端的接口层。前端通过 window.pywebview.api.xxx() 调用。"""
 
-from . import assistant, llm, logic
+import os
+from pathlib import Path
+
+from . import assistant, exporter, llm, logic, selfcheck
 
 
 def _safe(fn):
@@ -66,6 +69,34 @@ class Api:
     def ai_reset(self, project_id):
         return _safe(lambda: assistant.reset(int(project_id)))
 
+    # ---------- 导出与自检 ----------
+    def export_project(self, project_id, fmt):
+        def _do():
+            project = logic.get_project(int(project_id))
+            settings = logic.get_settings()
+            out_dir = (settings.get("export_dir") or "").strip()
+            if not out_dir:
+                out_dir = str(Path.home() / "Documents" / "蓝图导出")
+            path = exporter.export(project, fmt, out_dir)
+            return {"path": path}
+        return _safe(_do)
+
+    def selfcheck_get(self, project_id):
+        return _safe(lambda: selfcheck.get(int(project_id), logic.get_project(int(project_id))))
+
+    def selfcheck_set(self, project_id, key, done):
+        return _safe(lambda: selfcheck.set_item(int(project_id), key, bool(done)))
+
+    def open_folder(self, path):
+        def _do():
+            target = Path(path)
+            folder = target.parent if target.suffix else target
+            if not folder.exists():
+                raise ValueError("目录不存在")
+            os.startfile(str(folder))  # noqa: S606
+            return {"ok": True}
+        return _safe(_do)
+
     # ---------- 系统 ----------
     def app_info(self):
-        return _safe(lambda: {"version": "0.2.0", "stage": "R2"})
+        return _safe(lambda: {"version": "0.3.0", "stage": "R3"})

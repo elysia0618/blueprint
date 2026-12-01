@@ -512,6 +512,89 @@ async function draftCurrent() {
   renderAi();
 }
 
+/* ---------------- 导出与自检 ---------------- */
+const exp = { fmt: 'docx', dirLoaded: false };
+
+function setFmt(fmt) {
+  exp.fmt = fmt;
+  document.querySelectorAll('.fmt').forEach((b) => {
+    b.classList.toggle('active', b.dataset.fmt === fmt);
+  });
+}
+
+async function loadChecks() {
+  const d = await call('selfcheck_get', state.current.id);
+  exp.data = d;
+  const box = $('checkList');
+  box.innerHTML = '';
+  $('checkScore').textContent = d.passed + ' / ' + d.total;
+
+  d.items.forEach((it) => {
+    const row = document.createElement('label');
+    row.className = 'ck' + (it.done ? ' on' : '');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = it.done;
+    cb.disabled = it.auto;
+    cb.onchange = async () => {
+      try {
+        await call('selfcheck_set', state.current.id, it.key, cb.checked);
+        await loadChecks();
+      } catch (e) {
+        cb.checked = !cb.checked;
+        toast(e.message, true);
+      }
+    };
+    const tx = document.createElement('span');
+    tx.className = 'tx';
+    tx.textContent = it.text;
+    const tag = document.createElement('span');
+    tag.className = 'tag' + (it.auto ? ' auto' : '');
+    tag.textContent = it.auto ? '自动' : '手动';
+    row.appendChild(cb);
+    row.appendChild(tx);
+    row.appendChild(tag);
+    box.appendChild(row);
+  });
+}
+
+async function openExport() {
+  $('expMsg').textContent = '';
+  $('expMsg').className = '';
+  showView('export');
+  try {
+    if (!exp.dirLoaded) {
+      const s = await call('get_settings');
+      $('expDir').value = s.export_dir || '';
+      exp.dirLoaded = true;
+    }
+    await loadChecks();
+  } catch (e) {
+    $('expMsg').className = 'err';
+    $('expMsg').textContent = e.message;
+  }
+}
+
+async function doExport() {
+  const btn = $('btnExport');
+  btn.disabled = true;
+  btn.textContent = '导出中…';
+  $('expMsg').className = '';
+  $('expMsg').textContent = '';
+  try {
+    const r = await call('export_project', state.current.id, exp.fmt);
+    $('expMsg').className = 'okmsg';
+    $('expMsg').textContent = '已保存：' + r.path;
+    try { await call('open_folder', r.path); } catch (e) { /* 打开失败不影响导出 */ }
+    toast('导出成功');
+  } catch (e) {
+    $('expMsg').className = 'err';
+    $('expMsg').textContent = e.message;
+  }
+  btn.disabled = false;
+  btn.textContent = '导出';
+}
+
 /* ---------------- 绑定 ---------------- */
 function bind() {
   $('btnNew').onclick = openNew;
@@ -528,6 +611,13 @@ function bind() {
   };
   $('aiClose').onclick = () => { $('aiPanel').hidden = true; };
   $('btnDraft').onclick = draftCurrent;
+  $('btnExportView').onclick = openExport;
+  $('btnBack4').onclick = () => showView('work');
+  $('btnExport').onclick = doExport;
+  document.querySelectorAll('.fmt').forEach((b) => {
+    b.onclick = () => setFmt(b.dataset.fmt);
+  });
+  setFmt('docx');
   $('btnSaveSet').onclick = saveSettings;
   $('editor').addEventListener('input', onEditorInput);
   $('btnClearSearch').onclick = () => { $('search').value = ''; loadProjects(); };

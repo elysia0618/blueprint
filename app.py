@@ -10,7 +10,9 @@ from backend import db
 from backend.api import Api
 
 BASE_DIR = Path(__file__).resolve().parent
-ENTRY = BASE_DIR / "web" / "index.html"
+# 打包成 exe 后，前端静态文件被解到 _MEIPASS 临时目录
+RES_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
+ENTRY = RES_DIR / "web" / "index.html"
 
 
 def main() -> None:
