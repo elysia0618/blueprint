@@ -2,6 +2,8 @@ __pycache__/
 *.pyc
 data/
 dist/
+dist_clean/
 build/
+.buildvenv/
 *.spec
 .DS_Store
