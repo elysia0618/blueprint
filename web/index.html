@@ -104,6 +104,7 @@
           <button class="btn ghost mini" id="btnClearSec">清空本栏</button>
           <span class="savebar" id="saveState"></span>
         </div>
+        <div id="workErr" class="empty" hidden></div>
         <textarea id="editor" class="ta" placeholder=""></textarea>
         <div class="ehint" id="secHint"></div>
       </div>
@@ -174,6 +175,7 @@
       <input id="itGoal" class="inp" placeholder="这一轮的目标，例：骨架跑通">
       <input id="itChange" class="inp" placeholder="改了什么，例：项目库 + 八栏编辑 + SQLite">
       <input id="itEvidence" class="inp" placeholder="依据，例：关掉再开内容还在">
+      <input id="itEffect" class="inp" placeholder="效果如何，例：八栏填写完成度从 0 到 8/8">
       <button class="btn" id="btnAddIter">＋ 记一轮</button>
     </div>
 
@@ -202,7 +204,8 @@
           <button class="btn ghost fmt" data-fmt="md">Markdown（.md）</button>
         </div>
         <div class="lab" style="margin-top:16px;">保存目录</div>
-        <input id="expDir" class="inp" placeholder="导出目录，可在设置里修改">
+        <input id="expDir" class="inp" placeholder="导出目录，可在设置里修改" readonly>
+        <p class="note">导出目录在 01 设置 中修改，这里只做显示。</p>
         <div id="expMsg" class="okmsg" style="margin-top:14px;min-height:16px;"></div>
         <div class="row" style="justify-content:flex-end;margin-top:8px;">
           <button class="btn" id="btnExport">导出</button>
@@ -321,6 +324,7 @@
   <div class="mbox">
     <h4 id="mTitle">确认</h4>
     <p id="mText"></p>
+    <input id="mInput" class="inp" hidden>
     <div class="row">
       <button class="btn ghost" id="mCancel">取消</button>
       <button class="btn danger" id="mOk">删除</button>

@@ -116,6 +116,11 @@ h1{font-family:"Songti SC","SimSun",serif;font-size:26px;font-weight:700;letter-
   padding:4px 9px;background:transparent;cursor:pointer;font-family:inherit;
 }
 .prow .del:hover{color:var(--red);border-color:var(--red);}
+.prow .rn{
+  font-size:11.5px;color:var(--grey);border:1px solid var(--line);
+  padding:4px 9px;background:transparent;cursor:pointer;font-family:inherit;
+}
+.prow .rn:hover{color:var(--blue);border-color:var(--blue2);}
 .prow .tpl{
   font-size:11.5px;color:var(--ok);border:1px solid #BBD3C4;
   padding:4px 9px;background:transparent;cursor:pointer;font-family:inherit;

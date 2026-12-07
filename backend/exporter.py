@@ -11,13 +11,83 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
 CN = "微软雅黑"
+RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {
+    f"LPT{i}" for i in range(1, 10)}
 
 
 def _safe_name(name: str) -> str:
-    return re.sub(r'[\\/:*?"<>|]', "_", name).strip() or "未命名项目"
+    """清洗成 Windows 能接受的文件名：非法字符、保留名、结尾的点和空格、超长都要处理。"""
+    s = re.sub(r'[\\/:*?"<>|\r\n\t]', "_", name or "")
+    s = re.sub(r"\s+", " ", s).strip().rstrip(". ").strip()
+    if len(s) > 80:
+        s = s[:80].rstrip(". ").strip()
+    s = s or "未命名项目"
+    # 设备名不分大小写，也不允许带扩展名出现（如 CON.txt），这里统一加下划线绕开
+    if s.split(".")[0].strip().upper() in RESERVED:
+        s = "_" + s
+    return s
 
 
-def to_markdown(project: dict) -> str:
+def _norm(text: str) -> str:
+    """统一换行，避免 Word 里出现多余空行。"""
+    return (text or "").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _review_md(review) -> list:
+    """把设计体检结论写成 markdown 附录。没有体检记录就返回空。"""
+    if not review or not review.get("exists"):
+        return []
+    scope = "含语义层" if review.get("scope") == "ai" else "仅规则层"
+    out = ["## 附录：设计体检结论", ""]
+    out.append(f"- 结论：{review.get('verdict') or '—'}")
+    out.append(f"- 范围：{scope}")
+    out.append(f"- 时间：{review.get('created_at') or '—'}")
+    out.append("")
+    for it in review.get("items") or []:
+        mark = "已处理" if it.get("applied") else "未处理"
+        out.append(
+            f"- [{it.get('kind')}] {it.get('section_key')} {it.get('title')}"
+            f"（{mark}）：{it.get('detail') or ''}"
+        )
+    out.append("")
+    return out
+
+
+def _review_docx(doc, review) -> None:
+    """把设计体检结论写成 Word 附录。没有体检记录就不写。"""
+    if not review or not review.get("exists"):
+        return
+    scope = "含语义层" if review.get("scope") == "ai" else "仅规则层"
+    h = doc.add_paragraph()
+    h.paragraph_format.space_before = Pt(18)
+    rr = h.add_run("附录：设计体检结论")
+    rr.font.size = Pt(13)
+    rr.bold = True
+    rr.font.color.rgb = RGBColor(0x1E, 0x4E, 0x79)
+    rr._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), CN)
+
+    meta = doc.add_paragraph()
+    mr = meta.add_run(
+        f"结论：{review.get('verdict') or '—'}　"
+        f"范围：{scope}　时间：{review.get('created_at') or '—'}"
+    )
+    mr.font.size = Pt(9.5)
+    mr.font.color.rgb = RGBColor(0x55, 0x5E, 0x6B)
+    mr._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), CN)
+
+    for it in review.get("items") or []:
+        mark = "已处理" if it.get("applied") else "未处理"
+        bp = doc.add_paragraph()
+        bp.paragraph_format.space_after = Pt(1)
+        br = bp.add_run(
+            f"[{it.get('kind')}] {it.get('section_key')} {it.get('title')}"
+            f"（{mark}）：{it.get('detail') or ''}"
+        )
+        br.font.size = Pt(10)
+        br._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), CN)
+
+
+def to_markdown(project: dict, review=None) -> str:
     lines = [f"# {project['name']}", ""]
     if project.get("one_liner"):
         lines += [f"> {project['one_liner']}", ""]
@@ -25,7 +95,7 @@ def to_markdown(project: dict) -> str:
 
     for s in project.get("sections", []):
         lines += [f"## {s['no']} {s['title']}", ""]
-        content = (s.get("content") or "").strip()
+        content = _norm(s.get("content")).strip()
         lines += [content if content else "（未填写）", ""]
 
     its = project.get("iterations") or []
@@ -39,10 +109,11 @@ def to_markdown(project: dict) -> str:
                 lines.append(f"- 效果：{it['effect']}")
             lines.append("")
 
+    lines += _review_md(review)
     return "\n".join(lines)
 
 
-def to_docx(project: dict, path: Path) -> None:
+def to_docx(project: dict, path: Path, review=None) -> None:
     doc = Document()
     st = doc.styles["Normal"]
     st.font.name = CN
@@ -86,7 +157,7 @@ def to_docx(project: dict, path: Path) -> None:
         rr.font.color.rgb = RGBColor(0x1E, 0x4E, 0x79)
         rr._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), CN)
 
-        content = (s.get("content") or "").strip()
+        content = _norm(s.get("content")).strip()
         for line in (content if content else "（未填写）").split("\n"):
             bp = doc.add_paragraph()
             bp.paragraph_format.space_after = Pt(2)
@@ -123,10 +194,11 @@ def to_docx(project: dict, path: Path) -> None:
                 br.font.size = Pt(10)
                 br._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), CN)
 
+    _review_docx(doc, review)
     doc.save(str(path))
 
 
-def export(project: dict, fmt: str, out_dir: str) -> str:
+def export(project: dict, fmt: str, out_dir: str, review=None) -> str:
     folder = Path(out_dir).expanduser()
     if not folder.exists():
         try:
@@ -137,10 +209,10 @@ def export(project: dict, fmt: str, out_dir: str) -> str:
     base = _safe_name(project["name"]) + "_设计文档"
     if fmt == "md":
         path = folder / (base + ".md")
-        path.write_text(to_markdown(project), encoding="utf-8")
+        path.write_text(to_markdown(project, review), encoding="utf-8")
     else:
         path = folder / (base + ".docx")
-        to_docx(project, path)
+        to_docx(project, path, review)
 
     if not path.exists() or path.stat().st_size == 0:
         raise ValueError("导出失败：文件没有写入成功，请检查目录权限")

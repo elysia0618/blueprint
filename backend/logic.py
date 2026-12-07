@@ -121,11 +121,13 @@ def save_section(project_id: int, section_key: str, content: str) -> dict:
     conn = db.connect()
     try:
         ts = db.now()
-        conn.execute(
+        cur = conn.execute(
             "UPDATE design_sections SET content = ?, updated_at = ? "
             "WHERE project_id = ? AND section_key = ?",
             (content, ts, project_id, section_key),
         )
+        if cur.rowcount == 0:  # 栏目已被删或 key 不对，不能假装保存成功
+            return {"ok": False, "error": "未找到该栏目，请刷新后重试"}
         conn.execute("UPDATE projects SET updated_at = ? WHERE id = ?", (ts, project_id))
         conn.commit()
         done, total = completeness(conn, project_id)
@@ -163,6 +165,7 @@ def delete_project(project_id: int) -> None:
         conn.execute("DELETE FROM review_items WHERE review_id IN "
                      "(SELECT id FROM reviews WHERE project_id = ?)", (project_id,))
         conn.execute("DELETE FROM reviews WHERE project_id = ?", (project_id,))
+        conn.execute("DELETE FROM self_checks WHERE project_id = ?", (project_id,))
         conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
         conn.commit()
     finally:
@@ -316,6 +319,15 @@ def save_review(project_id: int, scope: str, verdict: str, items: list) -> int:
     conn = db.connect()
     try:
         ts = db.now()
+        # 重体检会删掉旧条目，先把「已采纳」按 (栏目, 标题) 记下来，新条目命中就沿用
+        applied_map = {}
+        for r in conn.execute(
+            "SELECT i.section_key, i.title, i.applied FROM review_items i "
+            "JOIN reviews v ON v.id = i.review_id WHERE v.project_id = ?",
+            (project_id,),
+        ).fetchall():
+            if r["applied"]:
+                applied_map[(r["section_key"], r["title"])] = 1
         conn.execute("DELETE FROM review_items WHERE review_id IN "
                      "(SELECT id FROM reviews WHERE project_id = ?)", (project_id,))
         conn.execute("DELETE FROM reviews WHERE project_id = ?", (project_id,))
@@ -325,16 +337,19 @@ def save_review(project_id: int, scope: str, verdict: str, items: list) -> int:
         )
         rid = cur.lastrowid
         for it in items:
+            section_key = it.get("section_key", "")
+            title = it.get("title", "")
             conn.execute(
                 "INSERT INTO review_items(review_id, kind, section_key, title, detail, patch, "
-                "applied) VALUES(?,?,?,?,?,?,0)",
+                "applied) VALUES(?,?,?,?,?,?,?)",
                 (
                     rid,
                     it.get("kind", "advice"),
-                    it.get("section_key", ""),
-                    it.get("title", ""),
+                    section_key,
+                    title,
                     it.get("detail", ""),
                     it.get("patch", ""),
+                    applied_map.get((section_key, title), 0),
                 ),
             )
         conn.commit()

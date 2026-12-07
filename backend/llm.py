@@ -25,7 +25,7 @@ SYSTEM = (
 
 
 class LLMError(Exception):
-    """code: NO_KEY / AUTH / BUSY / TIMEOUT / NETWORK / HTTP"""
+    """code: NO_KEY / AUTH / BUSY / TIMEOUT / NETWORK / FORMAT / HTTP"""
 
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -53,13 +53,22 @@ def chat(settings: dict, messages: list, max_tokens: int = 700,
     headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
 
     last = ("HTTP", "接口返回异常")
+    # httpx 的 timeout 只是单阶段超时，叠加重试会远超预期；这里给整体一个总预算
+    deadline = time.monotonic() + timeout * 1.3
     for attempt in range(retries + 1):
+        left = deadline - time.monotonic()
+        if left <= 0.5:
+            last = ("TIMEOUT", "请求超时")
+            break
         try:
             resp = httpx.post(base + "/chat/completions", headers=headers,
-                              json=payload, timeout=timeout)
+                              json=payload, timeout=min(timeout, left))
             if resp.status_code == 200:
-                data = resp.json()
-                text = data["choices"][0]["message"]["content"].strip()
+                try:
+                    data = resp.json()
+                    text = data["choices"][0]["message"]["content"].strip()
+                except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+                    raise LLMError("FORMAT", "响应格式异常，请稍后重试") from exc
                 if not text:
                     raise LLMError("HTTP", "模型返回了空内容")
                 return text
@@ -68,12 +77,12 @@ def chat(settings: dict, messages: list, max_tokens: int = 700,
             if resp.status_code == 429:
                 last = ("BUSY", "模型访问量过大，稍后再试")
                 if attempt < retries:
-                    time.sleep(1.5)
+                    time.sleep(max(0.0, min(1.5, deadline - time.monotonic())))
                     continue
             elif resp.status_code >= 500:
                 last = ("HTTP", f"服务端返回 {resp.status_code}")
                 if attempt < retries:
-                    time.sleep(1.0)
+                    time.sleep(max(0.0, min(1.0, deadline - time.monotonic())))
                     continue
             else:
                 last = ("HTTP", f"接口返回 {resp.status_code}：{resp.text[:120]}")
@@ -82,7 +91,7 @@ def chat(settings: dict, messages: list, max_tokens: int = 700,
         except httpx.HTTPError as exc:
             last = ("NETWORK", f"网络连接失败（{type(exc).__name__}）")
         if attempt < retries:
-            time.sleep(0.8)
+            time.sleep(max(0.0, min(0.8, deadline - time.monotonic())))
     raise LLMError(*last)
 
 

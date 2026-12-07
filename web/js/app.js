@@ -64,6 +64,10 @@ function toast(msg, bad) {
 }
 
 function confirmBox(title, text, okText) {
+  // 已有一个确认框在等结果时直接拒绝，避免覆盖 mOk.onclick 让上一次 await 永久挂起
+  if (!$('modal').hidden) return Promise.resolve(false);
+  $('mInput').hidden = true;
+  $('mInput').value = '';
   return new Promise((resolve) => {
     $('mTitle').textContent = title;
     $('mText').textContent = text;
@@ -77,6 +81,32 @@ function confirmBox(title, text, okText) {
     };
     $('mOk').onclick = () => done(true);
     $('mCancel').onclick = () => done(false);
+  });
+}
+
+function inputBox(title, initial, okText) {
+  // 带输入框的对话框（重命名用），同样加并发保护
+  if (!$('modal').hidden) return Promise.resolve(null);
+  $('mInput').hidden = false;
+  $('mInput').value = initial || '';
+  return new Promise((resolve) => {
+    $('mTitle').textContent = title;
+    $('mText').textContent = '';
+    $('mOk').textContent = okText || '确定';
+    $('modal').hidden = false;
+    const done = (v) => {
+      $('modal').hidden = true;
+      $('mOk').onclick = null;
+      $('mCancel').onclick = null;
+      $('mInput').hidden = true;
+      resolve(v);
+    };
+    $('mOk').onclick = () => done($('mInput').value.trim());
+    $('mCancel').onclick = () => done(null);
+    setTimeout(() => {
+      $('mInput').focus();
+      $('mInput').select();
+    }, 60);
   });
 }
 
@@ -95,7 +125,32 @@ async function loadProjects(keyword) {
     renderProjects(keyword);
   } catch (e) {
     toast(e.message, true);
+    renderListError(keyword, e);
   }
+}
+
+/* 列表加载失败时留一个常驻错误块，重试直接再拉一次，不要只靠 toast */
+function renderListError(keyword, e) {
+  const box = $('projList');
+  box.innerHTML = '';
+  $('listEmpty').hidden = true;
+  $('searchEmpty').hidden = true;
+  const wrap = document.createElement('div');
+  wrap.className = 'empty';
+  const big = document.createElement('div');
+  big.className = 'big';
+  big.textContent = '项目库加载失败';
+  const sub = document.createElement('div');
+  sub.className = 'sub';
+  sub.textContent = (e && e.message) || '后端没有返回数据';
+  const retry = document.createElement('button');
+  retry.className = 'btn ghost';
+  retry.textContent = '重试';
+  retry.onclick = () => loadProjects(keyword);
+  wrap.appendChild(big);
+  wrap.appendChild(sub);
+  wrap.appendChild(retry);
+  box.appendChild(wrap);
 }
 
 function renderProjects(keyword) {
@@ -121,8 +176,19 @@ function renderProjects(keyword) {
       '<div class="pill">' + p.done + '/' + p.total + '</div>' +
       (p.is_sample ? '<button class="tpl">以它为模板</button>' : '') +
       '<button class="go">打开</button>' +
+      '<button class="rn">重命名</button>' +
       '<button class="del">删除</button>';
     row.querySelector('.go').onclick = () => openProject(p.id);
+    row.querySelector('.rn').onclick = async () => {
+      const name = await inputBox('重命名项目', p.name, '保存');
+      if (name === null) return; // 取消
+      if (!name) { toast('名字不能为空', true); return; }
+      try {
+        await call('rename_project', p.id, name);
+        toast('已重命名');
+        loadProjects($('search').value);
+      } catch (e) { toast(e.message, true); }
+    };
     if (p.is_sample) {
       row.querySelector('.tpl').onclick = () => openNew(p);
     }
@@ -184,18 +250,48 @@ async function openProject(id) {
     const p = await call('get_project', id);
     state.current = p;
     state.activeKey = p.sections[0].key;
-    state.dirty = null;
+    // 先对齐第一栏的已存内容，避免 selectSection 里的 flushSave 把空白当成脏数据写库
+    state.dirty = p.sections[0].content || '';
     renderSections();
     selectSection(state.activeKey);
     $('workTitle').textContent = p.name;
     $('workKicker').textContent = 'PROJECT · ' + p.done + '/' + p.total;
     $('workPct').textContent = p.done + ' / ' + p.total;
+    $('workErr').hidden = true;
+    $('editor').hidden = false;
     showView('work');
     $('aiPanel').hidden = true;
     ai.status = null; ai.question = null; ai.error = null; ai.wording = '';
   } catch (e) {
     toast(e.message, true);
+    showWorkError(e);
   }
+}
+
+/* 详情打不开时给一个常驻块，带返回项目库入口，不要停在空白工作台 */
+function showWorkError(e) {
+  const box = $('workErr');
+  box.innerHTML = '';
+  state.current = null;   // 清掉旧项目，避免后续 flushSave 写回上一个项目
+  const big = document.createElement('div');
+  big.className = 'big';
+  big.textContent = '项目打不开';
+  const sub = document.createElement('div');
+  sub.className = 'sub';
+  sub.textContent = (e && e.message) || '后端没有返回数据';
+  const back = document.createElement('button');
+  back.className = 'btn ghost';
+  back.textContent = '返回项目库';
+  back.onclick = () => { showView('list'); loadProjects($('search').value); };
+  box.appendChild(big);
+  box.appendChild(sub);
+  box.appendChild(back);
+  box.hidden = false;
+  $('editor').hidden = true;
+  $('workTitle').textContent = '项目库';
+  $('workKicker').textContent = 'PROJECT';
+  $('saveState').textContent = '';
+  showView('work');
 }
 
 function renderSections() {
@@ -246,12 +342,16 @@ async function flushSave(force) {
   if (!s) return;
   const content = s.content || '';
   if (!force && content === state.dirty) return;
+  const pid = state.current.id;
   try {
-    const r = await call('save_section', state.current.id, s.key, content);
+    const r = await call('save_section', pid, s.key, content);
     s.savedAt = r.saved_at;
+    // 等待期间可能已切栏或切项目，串位时只更新数据，不写 DOM
+    if (!state.current || state.current.id !== pid) return;
+    state.current.done = r.done;
+    if (state.activeKey !== s.key) return;
     state.dirty = content;
     $('saveState').textContent = '已保存 ' + (r.saved_at || '');
-    state.current.done = r.done;
     $('workPct').textContent = r.done + ' / ' + r.total;
     $('workKicker').textContent = 'PROJECT · ' + r.done + '/' + r.total;
     renderSections();
@@ -259,8 +359,9 @@ async function flushSave(force) {
       a.classList.toggle('on', a.dataset.key === state.activeKey);
     });
   } catch (e) {
-    $('saveState').textContent = '保存失败';
     toast(e.message, true);
+    if (!state.current || state.current.id !== pid || state.activeKey !== s.key) return;
+    $('saveState').textContent = '保存失败';
   }
 }
 
@@ -313,7 +414,8 @@ function renderIter() {
     el.innerHTML =
       '<div class="dot"></div>' +
       '<div style="flex:1"><h4>R' + it.round_no + ' · ' + esc(it.goal || '未命名') + '</h4>' +
-      '<p>改动：' + esc(it.change || '—') + '<br>依据：' + esc(it.evidence || '—') + '</p></div>' +
+      '<p>改动：' + esc(it.change || '—') + '<br>依据：' + esc(it.evidence || '—') +
+      (it.effect ? '<br>效果：' + esc(it.effect) : '') + '</p></div>' +
       '<button class="rm">删除</button>';
     el.querySelector('.rm').onclick = async () => {
       const yes = await confirmBox('删除这一轮', '第 ' + it.round_no + ' 轮记录会被删除。');
@@ -330,12 +432,21 @@ function renderIter() {
 
 async function addIter() {
   if (!state.current) return;
+  const goal = $('itGoal').value.trim();
+  const change = $('itChange').value.trim();
+  const evidence = $('itEvidence').value.trim();
+  const effect = $('itEffect').value.trim();
+  if (!goal) {
+    toast('先把这一轮的目标写上', true);
+    $('itGoal').focus();
+    return;
+  }
   try {
-    await call('add_iteration', state.current.id,
-      $('itGoal').value, $('itChange').value, $('itEvidence').value, '');
+    await call('add_iteration', state.current.id, goal, change, evidence, effect);
     $('itGoal').value = '';
     $('itChange').value = '';
     $('itEvidence').value = '';
+    $('itEffect').value = '';
     await openIter();
     toast('已记录一轮');
   } catch (e) { toast(e.message, true); }
@@ -529,9 +640,13 @@ function renderAi() {
 async function submitAnswer(skip) {
   const text = skip ? '（跳过）' : ($('aiAnswer') ? $('aiAnswer').value : '');
   if (!skip && !text.trim()) { toast('先写一句回答，或点跳过', true); return; }
-  ai.busy = true; ai.wording = ''; renderAi();
+  // 请求前先留住用户原文，不要在请求发出前就清空
+  const keep = skip ? '' : text;
+  ai.wording = keep;
+  ai.busy = true; renderAi();
   try {
     const q = await call('ai_answer', state.current.id, text);
+    ai.wording = '';
     ai.status.answered = q.answered != null ? q.answered : (ai.status.answered || 0) + 1;
     if (q.done) {
       ai.status.done = true;
@@ -542,23 +657,41 @@ async function submitAnswer(skip) {
     }
   } catch (e) {
     ai.error = e;
+    ai.wording = keep;  // 失败时把用户原文放回输入框，和提示里的「已保留」对齐
   }
   ai.busy = false;
   renderAi();
 }
 
 async function draftCurrent() {
+  if (ai.busy) return;          // 防连点：同时只跑一次起草
+  if (!state.current) return;
   const key = state.activeKey;
+  const pid = state.current.id;
   ai.busy = true; ai.error = null; renderAi();
+  $('btnDraft').disabled = true;
   $('saveState').textContent = 'AI 起草中…';
+  const stale = () => !state.current || state.current.id !== pid || state.activeKey !== key;
   try {
-    const r = await call('ai_draft', state.current.id, key);
+    const r = await call('ai_draft', pid, key);
+    if (stale()) {
+      toast('已切换栏目，本次起草结果未写入');
+      return;
+    }
     const sec = state.current.sections.find((x) => x.key === key);
+    if (!sec) {
+      toast('已切换栏目，本次起草结果未写入');
+      return;
+    }
     sec.content = r.content;
     state.dirty = r.content;
     $('editor').value = r.content;
     $('saveState').textContent = 'AI 已起草';
-    const p = await call('get_project', state.current.id);
+    const p = await call('get_project', pid);
+    if (stale()) {
+      toast('已切换栏目，本次起草结果未写入');
+      return;
+    }
     state.current.done = p.done;
     $('workPct').textContent = p.done + ' / ' + p.total;
     $('workKicker').textContent = 'PROJECT · ' + p.done + '/' + p.total;
@@ -569,11 +702,13 @@ async function draftCurrent() {
     toast('已起草，可直接修改');
   } catch (e) {
     ai.error = e;
-    $('saveState').textContent = '起草失败';
+    if (!stale()) $('saveState').textContent = '起草失败';
     toast(aiErrText(e), true);
+  } finally {
+    ai.busy = false;
+    $('btnDraft').disabled = false;
+    renderAi();
   }
-  ai.busy = false;
-  renderAi();
 }
 
 /* ---------------- 设计体检 ---------------- */
@@ -809,11 +944,10 @@ async function openExport() {
   $('expMsg').className = '';
   showView('export');
   try {
-    if (!exp.dirLoaded) {
-      const s = await call('get_settings');
-      $('expDir').value = s.export_dir || '';
-      exp.dirLoaded = true;
-    }
+    // 每次打开都回读设置里的导出目录，避免改完设置后这里显示旧值
+    const s = await call('get_settings');
+    $('expDir').value = s.export_dir || '';
+    exp.dirLoaded = true;
     await loadChecks();
   } catch (e) {
     $('expMsg').className = 'err';
@@ -852,7 +986,12 @@ function bind() {
   };
   $('btnCreate').onclick = createProject;
   $('btnBack1').onclick = () => { showView('list'); loadProjects(); };
-  $('btnBack2').onclick = () => { flushSave(); showView('list'); loadProjects(); };
+  $('btnBack2').onclick = async () => {
+    // 先把当前栏存完，再刷列表，否则完成度和更新时间是旧的
+    await flushSave();
+    showView('list');
+    loadProjects($('search').value);
+  };
   $('btnBack3').onclick = () => openProject(state.current.id);
   $('btnBack4').onclick = () => showView('work');
   $('btnBackRv').onclick = () => showView('work');

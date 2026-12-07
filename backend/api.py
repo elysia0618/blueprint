@@ -22,6 +22,14 @@ def _safe(fn):
         return {"ok": False, "code": "ERR", "error": str(exc)}
 
 
+def _review_of(project_id):
+    """取最新一次体检结论，用于导出附录；取不到就当作没有。"""
+    try:
+        return logic.get_review(int(project_id))
+    except Exception:  # noqa: BLE001
+        return None
+
+
 class Api:
     # ---------- 项目 ----------
     def list_projects(self, keyword=""):
@@ -34,7 +42,13 @@ class Api:
         return _safe(lambda: logic.get_project(int(project_id)))
 
     def save_section(self, project_id, section_key, content):
-        return _safe(lambda: logic.save_section(int(project_id), section_key, content))
+        def _do():
+            result = logic.save_section(int(project_id), section_key, content)
+            if isinstance(result, dict) and result.get("ok") is False:
+                raise ValueError(result.get("error") or "保存失败，请刷新后重试")
+            return result
+
+        return _safe(_do)
 
     def clear_section(self, project_id, section_key):
         return _safe(lambda: logic.clear_section(int(project_id), section_key))
@@ -95,7 +109,7 @@ class Api:
             out_dir = (settings.get("export_dir") or "").strip()
             if not out_dir:
                 out_dir = str(Path.home() / "Documents" / "蓝图导出")
-            path = exporter.export(project, fmt, out_dir)
+            path = exporter.export(project, fmt, out_dir, _review_of(project_id))
             return {"path": path}
         return _safe(_do)
 

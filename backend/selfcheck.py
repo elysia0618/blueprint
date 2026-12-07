@@ -10,12 +10,12 @@ ITEMS = [
     ("ui", "有多个界面，列表页有空状态，调用失败有错误提示", "manual"),
     ("db", "本地数据库不少于 3 张表，关掉再打开数据还在", "auto_db"),
     ("ai", "核心流程用到了 AI，拿掉 AI 这一环流程不成立", "manual"),
-    ("review", "设计体检跑过语义层，AI 给出的矛盾已逐条处理", "auto_review"),
     ("form", "不用网页/小程序/H5 交付，不是游戏，不是聊天套壳", "manual"),
-    ("design", "八项设计齐全，设计稿与成品对得上", "auto_design"),
+    ("design", "八项设计齐全，设计稿与成品对得上（内容可能来自模板复制，提交前请逐栏核对）",
+     "auto_design"),
     ("scope", "计划内功能全部做完，没有假按钮，完成度对照表如实填写", "manual"),
     ("up", "和阶段作业相比，范围、设计深度、完成度有明显提升", "manual"),
-    ("git", "GitHub 提交记录完整，能看到三轮以上迭代", "auto_git"),
+    ("git", "应用内迭代记录 ≥3 轮（GitHub 提交记录需另行核对）", "auto_git"),
     ("video", "演示视频 3 分钟以内，本人出声，含一次失败与恢复", "manual"),
     ("aiuse", "AI 使用说明写清 AI 做了什么、自己做了什么", "manual"),
     ("doc", "作品说明文档十个板块齐全", "manual"),
@@ -52,27 +52,42 @@ def _manual_map(project_id: int) -> dict:
         conn.close()
 
 
+def _review_state(pid) -> tuple:
+    """最新一次语义层体检里，AI 报出的矛盾与缺口是否都已处理完。返回 (done, 备注)。"""
+    if not pid:
+        return False, "还没有跑过含语义层的设计体检"
+    conn = db.connect()
+    try:
+        row = conn.execute(
+            "SELECT id FROM reviews WHERE project_id = ? AND scope = 'ai' "
+            "ORDER BY id DESC LIMIT 1",
+            (pid,),
+        ).fetchone()
+        if not row:
+            return False, "还没有跑过含语义层的设计体检"
+        rows = conn.execute(
+            "SELECT applied FROM review_items WHERE review_id = ? "
+            "AND kind IN ('conflict','gap')",
+            (row["id"],),
+        ).fetchall()
+    finally:
+        conn.close()
+    if not rows:
+        return True, "本次体检未发现矛盾或缺口"
+    left = sum(1 for r in rows if not r["applied"])
+    if left:
+        return False, f"还有 {left} 条矛盾或缺口没有处理"
+    return True, ""
+
+
 def _auto_values(project: dict) -> dict:
     table_count = len(db.table_names())
     filled = sum(1 for s in project.get("sections", []) if (s.get("content") or "").strip())
     rounds = len(project.get("iterations") or [])
-    pid = project.get("id")
-    reviewed = False
-    if pid:
-        conn = db.connect()
-        try:
-            row = conn.execute(
-                "SELECT scope FROM reviews WHERE project_id = ? ORDER BY id DESC LIMIT 1",
-                (pid,),
-            ).fetchone()
-            reviewed = bool(row) and row["scope"] == "ai"
-        finally:
-            conn.close()
     return {
-        "db": table_count >= 3,
-        "review": reviewed,
-        "design": filled >= len(project.get("sections", [])),
-        "git": rounds >= 3,
+        "db": (table_count >= 3, ""),
+        "design": (filled >= len(project.get("sections", [])), ""),
+        "git": (rounds >= 3, ""),
     }
 
 
@@ -83,9 +98,16 @@ def get(project_id: int, project: dict) -> dict:
     for key, text, kind in ITEMS:
         if kind == "manual":
             done = manual.get(key, False)
+            note = ""
+            if key == "ai":  # 把体检结论附在 AI 项上，不额外占用自检条目
+                _, note = _review_state(project.get("id"))
+            if note:
+                text = f"{text}（体检：{note}）"
             items.append({"key": key, "text": text, "done": done, "auto": False})
         else:
-            done = auto.get(key, False)
+            done, note = auto.get(key, (False, ""))
+            if note:  # 自动判断的结果把原因一并显示出来，避免只看到一个勾
+                text = f"{text}（{note}）"
             items.append({"key": key, "text": text, "done": done, "auto": True})
     passed = sum(1 for i in items if i["done"])
     return {"items": items, "passed": passed, "total": len(items)}
