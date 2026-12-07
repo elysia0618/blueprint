@@ -112,17 +112,20 @@ def _extract_array(text: str) -> list:
 
 
 def phrase_question(settings: dict, one_liner: str, topic: str) -> str:
-    """让模型把固定问题说得更贴题；失败就退回固定文案，不阻塞流程。"""
+    """让模型把固定问题说得更贴题；没有项目信息或模型失败时退回固定文案。"""
+    if not (one_liner or "").strip():
+        return topic  # 没有项目信息时改写只会跑偏，直接用固定问句
     try:
         return chat(
             settings,
             [
                 {"role": "system", "content":
                  "你把一个问题改写得更贴合用户想做的项目本身。改写后的问句必须针对这个项目，"
-                 "可以带上项目名；禁止出现「课程大作业」「作业」「这门课」这些字眼。"
+                 "可以带上项目名；禁止出现「课程大作业」「作业」「这门课」这些字眼，"
+                 "也不要把「待设计的项目」这类占位说法写进问句。"
                  "只输出这一句问句，不要解释，不超过 40 字。"},
                 {"role": "user", "content":
-                 f"用户想做的项目：{one_liner or '一个待设计的项目'}\n"
+                 f"用户想做的项目：{one_liner}\n"
                  f"要问的核心是：{topic}\n改写后只输出一句问句："},
             ],
             max_tokens=80, temperature=0.5, timeout=15.0, retries=0,
@@ -165,7 +168,7 @@ def next_followup(settings: dict, one_liner: str, qa_pairs: list) -> dict:
                  "如果还缺，第一行只写 ASK，第二行写一句不超过 40 字的追问；"
                  "如果信息已经够写设计文档，只输出一行 DONE。不要输出其他内容。"},
                 {"role": "user", "content":
-                 f"项目想法：{one_liner or '（未填写）'}\n\n{history}\n\n请判断："},
+                 f"项目想法：{one_liner or '（用户没写一句话简介，请只根据下面的问答判断，不要引用这句话）'}\n\n{history}\n\n请判断："},
             ],
             max_tokens=120, temperature=0.3, timeout=20.0, retries=0,
         )
