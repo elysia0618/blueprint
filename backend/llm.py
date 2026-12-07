@@ -111,24 +111,25 @@ def _extract_array(text: str) -> list:
     return data
 
 
-def phrase_question(settings: dict, one_liner: str, topic: str) -> str:
-    """让模型把固定问题说得更贴题；没有项目信息或模型失败时退回固定文案。"""
-    if not (one_liner or "").strip():
-        return topic  # 没有项目信息时改写只会跑偏，直接用固定问句
+def generate_question(settings: dict, project_name: str, one_liner: str, topic: str) -> str:
+    """把项目主题放进上下文，让模型结合主题思考出下一个追问；失败退回固定问句。"""
+    theme = "；".join(x for x in [project_name, one_liner] if (x or "").strip())
+    if not theme:
+        return topic  # 连项目名都没有时无上下文可思考，直接用固定问句
     try:
         return chat(
             settings,
             [
                 {"role": "system", "content":
-                 "你把一个问题改写得更贴合用户想做的项目本身。改写后的问句必须针对这个项目，"
-                 "可以带上项目名；禁止出现「课程大作业」「作业」「这门课」这些字眼，"
-                 "也不要把「待设计的项目」这类占位说法写进问句。"
+                 "你是设计访谈的提问者。根据用户的项目主题思考：要弄清这个项目的设计要素"
+                 "「" + topic + "」，此刻最值得问用户的一个问题是什么？"
+                 "要求：问题必须针对这个项目本身，具体、不空泛，可以带上项目里的具体事物；"
+                 "禁止出现「课程大作业」「作业」「这门课」「待设计的项目」这类说法；"
                  "只输出这一句问句，不要解释，不超过 40 字。"},
                 {"role": "user", "content":
-                 f"用户想做的项目：{one_liner}\n"
-                 f"要问的核心是：{topic}\n改写后只输出一句问句："},
+                 f"项目主题：{theme}\n要考察的要素：{topic}\n请给出这一问："},
             ],
-            max_tokens=80, temperature=0.5, timeout=15.0, retries=0,
+            max_tokens=100, temperature=0.6, timeout=15.0, retries=0,
         )
     except LLMError:
         return topic

@@ -58,7 +58,11 @@ def next_question(project_id: int) -> dict:
                 "answered": idx, "total": max_questions(), "adaptive": idx >= len(llm.QUESTIONS)}
 
     if idx < len(llm.QUESTIONS):
-        text = llm.phrase_question(settings, project.get("one_liner", ""), llm.QUESTIONS[idx][1])
+        # 把项目主题放进上下文，由模型思考生成这一问；模型不可用时退回固定文案
+        text = llm.generate_question(
+            settings, project.get("name", ""), project.get("one_liner", ""),
+            llm.QUESTIONS[idx][1],
+        )
     else:
         # 前三问固定，之后由模型判断信息是否够；模型不可用时按「够了」处理
         pairs = [
