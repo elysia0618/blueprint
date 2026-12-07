@@ -118,9 +118,11 @@ def phrase_question(settings: dict, one_liner: str, topic: str) -> str:
             settings,
             [
                 {"role": "system", "content":
-                 "你把一个问题改写得更贴合用户的项目，只输出这一句问句，不要解释，不超过 40 字。"},
+                 "你把一个问题改写得更贴合用户想做的项目本身。改写后的问句必须针对这个项目，"
+                 "可以带上项目名；禁止出现「课程大作业」「作业」「这门课」这些字眼。"
+                 "只输出这一句问句，不要解释，不超过 40 字。"},
                 {"role": "user", "content":
-                 f"用户想做：{one_liner or '一个课程大作业'}\n"
+                 f"用户想做的项目：{one_liner or '一个待设计的项目'}\n"
                  f"要问的核心是：{topic}\n改写后只输出一句问句："},
             ],
             max_tokens=80, temperature=0.5, timeout=15.0, retries=0,
@@ -156,7 +158,9 @@ def next_followup(settings: dict, one_liner: str, qa_pairs: list) -> dict:
             settings,
             [
                 {"role": "system", "content":
-                 "你在帮学生把一个课程大作业想法问清楚。判断下面的问答里是否还缺关键信息"
+                 "你在帮学生把他提出的一个项目想法问清楚，追问必须针对这个项目本身"
+                 "（可以带项目名），不要问关于课程或作业本身的问题。"
+                 "判断下面的问答里是否还缺关键信息"
                  "（谁在用、什么时候用、和现有做法比强在哪、边界在哪）。"
                  "如果还缺，第一行只写 ASK，第二行写一句不超过 40 字的追问；"
                  "如果信息已经够写设计文档，只输出一行 DONE。不要输出其他内容。"},

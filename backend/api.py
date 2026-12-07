@@ -8,8 +8,8 @@ from pathlib import Path
 
 from . import assistant, db, exporter, llm, logic, review, selfcheck
 
-VERSION = "0.4.0"
-STAGE = "R4"
+VERSION = "0.5.0"
+STAGE = "R6"
 
 
 def _safe(fn):
