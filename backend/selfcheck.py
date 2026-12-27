@@ -1,25 +1,26 @@
 # -*- coding: utf-8 -*-
-"""提交前自检。可自动判断的由代码算，其余由用户勾选。"""
+"""评审就绪检查：核对设计方案本身是否达到可评审、可交付的状态。
+可自动判断的由代码算，其余由用户勾选。只检查方案内容，
+不涉及任何交付流程与提交材料。"""
 
 from . import db
 
 ITEMS = [
-    ("run", "安装包能在别人的电脑上装好，1 分钟内进入主流程", "manual"),
-    ("fail", "断网或接口失败时有明确提示，不崩溃，不丢已输入内容", "manual"),
-    ("mod", "功能模块不少于 3 个，每个模块有独立入口", "manual"),
-    ("ui", "有多个界面，列表页有空状态，调用失败有错误提示", "manual"),
-    ("db", "本地数据库不少于 3 张表，关掉再打开数据还在", "auto_db"),
-    ("ai", "核心流程用到了 AI，拿掉 AI 这一环流程不成立", "manual"),
-    ("form", "不用网页/小程序/H5 交付，不是游戏，不是聊天套壳", "manual"),
-    ("design", "八项设计齐全，设计稿与成品对得上（内容可能来自模板复制，提交前请逐栏核对）",
-     "auto_design"),
-    ("scope", "计划内功能全部做完，没有假按钮，完成度对照表如实填写", "manual"),
-    ("up", "和阶段作业相比，范围、设计深度、完成度有明显提升", "manual"),
-    ("git", "应用内迭代记录 ≥3 轮（GitHub 提交记录需另行核对）", "auto_git"),
-    ("video", "演示视频 3 分钟以内，本人出声，含一次失败与恢复", "manual"),
-    ("aiuse", "AI 使用说明写清 AI 做了什么、自己做了什么", "manual"),
-    ("doc", "作品说明文档十个板块齐全", "manual"),
-    ("explain", "能独立解释每个核心功能是怎么实现的", "manual"),
+    ("design", "八栏全部填写，没有空栏", "auto_design"),
+    ("iter", "迭代记录不少于 3 轮，每轮写明改动、原因与效果", "auto_iter"),
+    ("review", "设计体检发现的问题全部处理（矛盾与缺口逐条采纳）", "auto_review"),
+    ("goal", "01 需求说明写清目标用户与核心使用场景", "manual"),
+    ("scope", "02 范围界定写明做什么、不做什么，边界清楚", "manual"),
+    ("mod", "03 功能结构划分不少于 3 个模块，职责互不重叠", "manual"),
+    ("ui", "04 界面导航覆盖主要页面，空状态与错误提示有交代", "manual"),
+    ("data", "05 数据设计给出主要数据表与关键字段，表不少于 3 张", "manual"),
+    ("tech", "06 技术选型写明选择理由，不是名词堆砌", "manual"),
+    ("risk", "07 风险与对策列出至少 1 条异常或失败场景及处理方式", "manual"),
+    ("ai", "方案里涉及 AI 的环节，写明它负责哪一步、失败时怎么降级", "manual"),
+    ("deploy", "08 迭代计划说明目标环境与部署方式，别人拿到能按说明跑起来", "manual"),
+    ("accept", "验收标准可检验，能客观判断方案做没做成", "manual"),
+    ("plan", "迭代计划分轮次，每轮有明确目标与产出", "manual"),
+    ("terms", "全文术语与命名一致，没有前后矛盾的表述", "manual"),
 ]
 
 
@@ -81,13 +82,13 @@ def _review_state(pid) -> tuple:
 
 
 def _auto_values(project: dict) -> dict:
-    table_count = len(db.table_names())
     filled = sum(1 for s in project.get("sections", []) if (s.get("content") or "").strip())
     rounds = len(project.get("iterations") or [])
+    review_done, review_note = _review_state(project.get("id"))
     return {
-        "db": (table_count >= 3, ""),
         "design": (filled >= len(project.get("sections", [])), ""),
-        "git": (rounds >= 3, ""),
+        "iter": (rounds >= 3, ""),
+        "review": (review_done, review_note),
     }
 
 
@@ -98,11 +99,6 @@ def get(project_id: int, project: dict) -> dict:
     for key, text, kind in ITEMS:
         if kind == "manual":
             done = manual.get(key, False)
-            note = ""
-            if key == "ai":  # 把体检结论附在 AI 项上，不额外占用自检条目
-                _, note = _review_state(project.get("id"))
-            if note:
-                text = f"{text}（体检：{note}）"
             items.append({"key": key, "text": text, "done": done, "auto": False})
         else:
             done, note = auto.get(key, (False, ""))

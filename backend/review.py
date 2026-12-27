@@ -91,7 +91,7 @@ def rule_scan(project: dict) -> list:
     if not (project.get("iterations") or []):
         items.append(_item(
             "advice", "plan", "还没有任何迭代记录",
-            "迭代计划里写了三轮，但「迭代记录」一条都没有，提交前补上真实的三轮。",
+            "迭代计划里写了三轮，但「迭代记录」一条都没有，先把真实的三轮补上。",
             "",
         ))
     return items

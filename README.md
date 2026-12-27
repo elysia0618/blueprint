@@ -66,7 +66,7 @@ python -m PyInstaller --noconfirm --clean --noconsole --name "蓝图" ^
 │   ├── assistant.py    AI 编排：追问控制流、按栏起草
 │   ├── review.py       设计体检：规则层扫描 + 语义层审查 + 采纳写入
 │   ├── exporter.py     导出 docx / markdown
-│   └── selfcheck.py    16 项提交前自检
+│   └── selfcheck.py    15 项评审就绪检查（3 项自动判定）
 ├── web/
 │   ├── index.html      八个界面
 │   ├── css/style.css   视觉规范
@@ -87,4 +87,4 @@ python -m PyInstaller --noconfirm --clean --noconsole --name "蓝图" ^
 - 控制流在代码里，模型只负责措辞、起草和语义判断
 - AI 失败必须降级，不能卡死主线
 - 规则能判的交给代码，规则判不了的（跨栏矛盾）才交给模型
-- 导出内容要能直接贴进提交文档
+- 导出内容要能直接贴进课程要求的方案文档
