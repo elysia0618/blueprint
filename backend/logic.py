@@ -165,7 +165,7 @@ def delete_project(project_id: int) -> None:
         conn.execute("DELETE FROM review_items WHERE review_id IN "
                      "(SELECT id FROM reviews WHERE project_id = ?)", (project_id,))
         conn.execute("DELETE FROM reviews WHERE project_id = ?", (project_id,))
-        conn.execute("DELETE FROM self_checks WHERE project_id = ?", (project_id,))
+        conn.execute("DELETE FROM checklists WHERE project_id = ?", (project_id,))
         conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
         conn.commit()
     finally:

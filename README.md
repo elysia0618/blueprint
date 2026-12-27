@@ -35,21 +35,21 @@ python -m PyInstaller --noconfirm --clean --noconsole --name "蓝图" ^
 3. 点「AI 共创」，回答前三问；第 4、5 问由模型判断是否还缺信息，最多 5 问
 4. 逐栏点「让 AI 起草这一栏」，也可以完全手动写
 5. 点「设计体检」，先看规则层结构问题，再看 AI 找出的跨栏矛盾，可一键采纳写入
-6. 点「导出与自检」，导出文档并核对 16 项
+6. 点「导出与定稿检查」，核对定稿检查并导出文档
 
 没有 API Key 也能用：八项设计可以全部手写并导出，设计体检退化为规则层，
 会明确提示「语义层没跑，矛盾可能漏检」，不会假装成功。
 
 ## 七模块 / 八界面
 
-模块：项目库、设计编辑器、AI 共创、设计体检、导出与自检、迭代记录、设置与关于。
+模块：项目库、设计编辑器、AI 共创、设计体检、导出与定稿检查、迭代记录、设置与关于。
 
-界面：项目库、新建项目、工作台（含 AI 面板）、设计体检、迭代记录、导出与自检、设置、关于。
+界面：项目库、新建项目、工作台（含 AI 面板）、设计体检、迭代记录、导出与定稿检查、设置、关于。
 
 ## 数据表（9 张）
 
 `projects`、`design_sections`、`ai_sessions`、`iterations`、`settings`、
-`self_checks`、`reviews`、`review_items`、`startup_log`。
+`checklists`、`reviews`、`review_items`、`startup_log`。
 
 `startup_log` 记每次启动的时间、计算机名、版本与是否首次启动，用于证明在另一台电脑上装过。
 
@@ -66,7 +66,7 @@ python -m PyInstaller --noconfirm --clean --noconsole --name "蓝图" ^
 │   ├── assistant.py    AI 编排：追问控制流、按栏起草
 │   ├── review.py       设计体检：规则层扫描 + 语义层审查 + 采纳写入
 │   ├── exporter.py     导出 docx / markdown
-│   └── selfcheck.py    15 项评审就绪检查（3 项自动判定）
+│   └── selfcheck.py    定稿检查（AI 按主题生成检查项，3 项自动判定）
 ├── web/
 │   ├── index.html      八个界面
 │   ├── css/style.css   视觉规范

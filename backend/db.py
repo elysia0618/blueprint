@@ -93,13 +93,10 @@ CREATE TABLE IF NOT EXISTS startup_log (
     created_at  TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS self_checks (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id  INTEGER NOT NULL,
-    item_key    TEXT NOT NULL,
-    done        INTEGER NOT NULL DEFAULT 0,
-    updated_at  TEXT,
-    UNIQUE(project_id, item_key)
+CREATE TABLE IF NOT EXISTS checklists (
+    project_id  INTEGER PRIMARY KEY,
+    items_json  TEXT NOT NULL,
+    created_at  TEXT
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -309,6 +306,8 @@ def init_db() -> None:
     conn = connect()
     try:
         conn.executescript(SCHEMA)
+        # self_checks 是 R9 之前的勾选表，R10 起改用 checklists，直接清掉
+        conn.execute("DROP TABLE IF EXISTS self_checks")
         _migrate(conn)
         # 默认设置项，存在则不覆盖
         defaults = {

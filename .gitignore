@@ -4,6 +4,7 @@ data/
 dist/
 dist_clean/
 build/
+build_temp/
 .buildvenv/
 *.spec
 .DS_Store

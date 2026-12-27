@@ -8,8 +8,8 @@ from pathlib import Path
 
 from . import assistant, db, exporter, llm, logic, review, selfcheck
 
-VERSION = "0.6.0"
-STAGE = "R8"
+VERSION = "0.7.0"
+STAGE = "R10"
 
 
 def _safe(fn):
@@ -115,6 +115,13 @@ class Api:
 
     def selfcheck_get(self, project_id):
         return _safe(lambda: selfcheck.get(int(project_id), logic.get_project(int(project_id))))
+
+    def selfcheck_generate(self, project_id):
+        def _do():
+            return selfcheck.generate(
+                int(project_id), logic.get_project(int(project_id)), logic.get_settings()
+            )
+        return _safe(_do)
 
     def selfcheck_set(self, project_id, key, done):
         return _safe(lambda: selfcheck.set_item(int(project_id), key, bool(done)))

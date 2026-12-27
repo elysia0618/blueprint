@@ -14,7 +14,7 @@
     <a href="#" data-view="settings"><span class="n">01</span>设置</a>
     <a href="#" data-view="about"><span class="n">02</span>关于</a>
   </nav>
-  <div class="rail-foot">v0.6 · R8</div>
+  <div class="rail-foot">v0.7 · R10</div>
 </aside>
 
 <main>
@@ -92,7 +92,7 @@
             <button class="btn ghost" id="btnAi">AI 共创</button>
             <button class="btn ghost" id="btnReview">设计体检</button>
             <button class="btn ghost" id="btnIter">迭代记录</button>
-            <button class="btn ghost" id="btnExportView">导出与自检</button>
+            <button class="btn ghost" id="btnExportView">导出与定稿检查</button>
             <button class="btn ghost" id="btnBack2">返回</button>
           </div>
         </header>
@@ -191,7 +191,7 @@
     <header class="vhead">
       <div>
         <div class="kicker">EXPORT &amp; CHECK</div>
-        <h1>导出与自检</h1>
+        <h1>导出与定稿检查</h1>
       </div>
       <button class="btn ghost" id="btnBack4">返回工作台</button>
     </header>
@@ -215,11 +215,16 @@
 
       <div class="expright">
         <div class="checkhead">
-          <span>评审就绪清单</span>
-          <span class="pct" id="checkScore">0 / 15</span>
+          <span>定稿检查</span>
+          <span class="pct" id="checkScore">—</span>
         </div>
+        <p class="note" id="genHint" style="margin:6px 0 10px;">下面的检查项是 AI 照你这个方案出的，换个方案会是另一套。</p>
         <div id="checkList" class="checklist"></div>
-        <p class="note">标「自动」的条目由程序判断，其余需要你自己确认。</p>
+        <div class="row" style="margin-top:12px;">
+          <span class="note" id="genState"></span>
+          <button class="btn ghost mini" id="btnGenChecks" style="margin-left:auto;">按方案生成检查项</button>
+        </div>
+        <p class="note">前三条由程序自动判断，其余的你对着方案逐条确认后自己打勾。</p>
       </div>
     </div>
   </section>

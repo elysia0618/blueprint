@@ -910,6 +910,19 @@ async function loadChecks() {
   box.innerHTML = '';
   $('checkScore').textContent = d.passed + ' / ' + d.total;
 
+  const hint = $('genHint');
+  const state2 = $('genState');
+  const btn = $('btnGenChecks');
+  if (d.generated) {
+    hint.textContent = '下面的检查项是 AI 照你这个方案出的，换个方案会是另一套。';
+    state2.textContent = '检查项已按方案生成，点右下角可以重新生成。';
+    btn.textContent = '重新生成';
+  } else {
+    hint.textContent = '现在是一套通用检查项。点右下角生成，AI 会换成只针对你这个方案的检查项。';
+    state2.textContent = '';
+    btn.textContent = '按方案生成检查项';
+  }
+
   d.items.forEach((it) => {
     const row = document.createElement('label');
     row.className = 'ck' + (it.done ? ' on' : '');
@@ -937,6 +950,22 @@ async function loadChecks() {
     row.appendChild(tag);
     box.appendChild(row);
   });
+}
+
+async function generateChecks() {
+  const btn = $('btnGenChecks');
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '生成中…';
+  try {
+    await call('selfcheck_generate', state.current.id);
+    await loadChecks();
+    toast('检查项已按方案生成');
+  } catch (e) {
+    toast(e.message, true);
+  }
+  btn.disabled = false;
+  btn.textContent = old;
 }
 
 async function openExport() {
@@ -1010,6 +1039,7 @@ function bind() {
   $('btnInstallRecord').onclick = exportInstallRecord;
   $('btnExportView').onclick = openExport;
   $('btnExport').onclick = doExport;
+  $('btnGenChecks').onclick = generateChecks;
   document.querySelectorAll('.fmt').forEach((b) => {
     b.onclick = () => setFmt(b.dataset.fmt);
   });
